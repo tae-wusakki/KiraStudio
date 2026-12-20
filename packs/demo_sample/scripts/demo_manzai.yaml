@@ -1,0 +1,61 @@
+title: "Demo Manzai Split Stage"
+project_id: "demo_sample"
+aspect_ratio: "9:16"
+default_pause_after: 0.3
+default_bg: "assets/bg/bg_studio.png"
+
+shots:
+  - shot_id: "S01"
+    character: "sora"
+    emotion: "neutral"
+    lang: "zh"
+    text: "排练前先安静一下，今天我们要测试新的双语舞台。"
+    visual_mode: "stage_2d"
+    stage:
+      left:
+        character: "sora"
+        emotion: "neutral"
+        speaking: true
+      right:
+        character: "hana"
+        emotion: "happy"
+        speaking: false
+
+  - shot_id: "S02"
+    character: "hana"
+    emotion: "happy"
+    lang: "ja"
+    text: "ちょっと待って、まずはコーヒーで一息つこうよ。"
+    visual_mode: "stage_2d"
+    stage:
+      left:
+        character: "sora"
+        emotion: "neutral"
+        speaking: false
+      right:
+        character: "hana"
+        emotion: "happy"
+        speaking: true
+    props:
+      - id: "coffee_cup"
+        image: "assets/props/prop_coffee.png"
+        slot: "center"
+        style: "sticker"
+        anim: "spring_pop"
+        at_sec: 0.2
+
+  - shot_id: "S03"
+    character: "sora"
+    emotion: "surprised"
+    lang: "auto"
+    text: "好吧，休息五分钟之后我们继续。"
+    visual_mode: "stage_2d"
+    stage:
+      left:
+        character: "sora"
+        emotion: "surprised"
+        speaking: true
+      right:
+        character: "hana"
+        emotion: "happy"
+        speaking: false

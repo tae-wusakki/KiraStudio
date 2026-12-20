@@ -1,0 +1,8 @@
+pipeline:
+  default_tts_provider: mock
+  output_dir: output
+  audio_cache_dir: output/audio_cache
+  visual_cache_dir: output/visual_cache
+  tts_concurrency: 1
+  tts_max_retries: 2
+  tts_timeout_sec: 90.0

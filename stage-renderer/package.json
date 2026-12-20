@@ -1,0 +1,25 @@
+{
+  "name": "dubbing-stage-renderer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "9:16 竖屏漫才 2D 舞台渲染引擎（基于 Remotion）",
+  "scripts": {
+    "render": "node scripts/render_manifest.mjs"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.242",
+    "matter-js": "^0.20.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "remotion": "4.0.242"
+  },
+  "devDependencies": {
+    "@types/matter-js": "^0.20.2",
+    "@types/react": "^18.3.1",
+    "@types/react-dom": "^18.3.1",
+    "pixi-live2d-display": "0.4.0",
+    "pixi.js": "6.5.10",
+    "playwright-core": "^1.66.0",
+    "typescript": "^5.7.2"
+  }
+}

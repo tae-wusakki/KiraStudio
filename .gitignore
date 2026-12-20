@@ -1,0 +1,65 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+dist/
+build/
+
+# Node / Remotion
+node_modules/
+stage-renderer/out/
+stage-renderer/public/assets/
+.remotion/
+
+# Environment & Secrets
+.env
+.env.local
+*.key
+secrets.json
+oauth-state.json
+
+# Packs: ignore private/copyrighted packs, keep specification and zero-copyright demo
+packs/*
+!packs/README.md
+!packs/demo_sample/
+!packs/demo_sample/**
+
+# Outputs, Renders & Caches
+output/
+renders/
+_scratch/
+*.log
+
+# Large Binary Media & Model Weights
+*.onnx
+*.ckpt
+*.pth
+*.safetensors
+*.pt
+*.bin
+*.mov
+*.mp4
+*.webm
+*.mkv
+*.avi
+*.wav
+*.mp3
+*.flac
+*.ogg
+*.moc
+*.moc3
+*.mtn
+*.exp.json
+*.7z
+*.zip
+*.tar
+*.gz
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

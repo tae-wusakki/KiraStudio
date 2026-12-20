@@ -1,0 +1,764 @@
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { chromium } from "playwright-core";
+
+const PROJECT_ROOT = path.resolve(import.meta.dirname, "..");
+const REPO_ROOT = path.resolve(PROJECT_ROOT, "..");
+const MODELS_ROOT = process.env.KIRA_LIVE2D_DIR || path.join(REPO_ROOT, "assets", "live2d");
+const CHROME_EXE = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
+
+const args = process.argv.slice(2);
+function getArg(name, fallback = null) {
+  const idx = args.indexOf(name);
+  return idx >= 0 && idx + 1 < args.length ? args[idx + 1] : fallback;
+}
+
+const MANIFEST_PATH = getArg(
+  "--manifest",
+  process.env.KIRA_MANIFEST_PATH || path.join(REPO_ROOT, "output", "demo_sample", "manifest.json")
+);
+const OUT_DIR = getArg(
+  "--out-dir",
+  process.env.KIRA_ALPHA_OUT_DIR || path.join(REPO_ROOT, "output", "demo_sample", "edit_bundle", "02_characters_30fps_alpha")
+);
+
+const QUICK_S01_OUT = getArg("--quick-s01", null);
+const QUICK_MOUTH_OUT = getArg("--quick-mouth", null);
+
+const CANVAS_W = 720;
+const CANVAS_H = 1008;
+const CLIP_FPS = 30;
+const DT_MS = 1000 / CLIP_FPS;
+const OUTLINE_PX = 8;
+
+const EMOTION_EXP_MAP = {
+  yukina: {
+    neutral: "yukina_default",
+    happy: "smile01",
+    surprised: "yukina_surprised",
+    frustrated: "angry01",
+    shy: "yukina_worry",
+    sigh: "sad01",
+  },
+  lisa: {
+    neutral: "lisa_smile01",
+    happy: "lisa_smile01",
+    surprised: "lisa_surprised",
+    frustrated: "angry01",
+    shy: "lisa_worry",
+    sigh: "sad01",
+  },
+  ako: {
+    neutral: "ako_default",
+    happy: "ako_smile02",
+    surprised: "ako_surprised",
+    frustrated: "angry01",
+    shy: "ako_worry",
+    sigh: "ako_sad",
+  },
+};
+
+const MIME_MAP = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".png": "image/png",
+  ".moc": "application/octet-stream",
+  ".mtn": "text/plain; charset=utf-8",
+};
+
+const BAKER_HTML = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }</style>
+</head>
+<body>
+  <canvas id="gl" width="${CANVAS_W}" height="${CANVAS_H}"></canvas>
+  <canvas id="mask" width="${CANVAS_W}" height="${CANVAS_H}"></canvas>
+  <canvas id="out" width="${CANVAS_W}" height="${CANVAS_H}"></canvas>
+  <script>
+    window.__virtualClockMs = 100000;
+    const __origPerfNow = performance.now.bind(performance);
+    const __origDateNow = Date.now.bind(Date);
+    window.__useVirtualClock = true;
+    performance.now = () => (window.__useVirtualClock ? window.__virtualClockMs : __origPerfNow());
+    Date.now = () => (window.__useVirtualClock ? Math.round(window.__virtualClockMs) : __origDateNow());
+  </script>
+  <script src="/vendor/live2d.min.js"></script>
+  <script src="/vendor/pixi.min.js"></script>
+  <script src="/vendor/cubism2.min.js"></script>
+  <script>
+    if (window.UtSystem && typeof window.UtSystem.getUserTimeMSec === "function") {
+      window.UtSystem.getUserTimeMSec = () => Math.round(window.__virtualClockMs);
+    }
+
+    window.__models = {};
+    window.__charIdleGroup = {};
+    window.__frameOverride = {};
+    window.__lastApplied = {};
+    window.__activeChar = null;
+    window.__breathClockSec = 0;
+
+    const OFFSETS = [];
+    for (let i = 0; i < 12; i++) {
+      const a = (Math.PI * 2 * i) / 12;
+      OFFSETS.push([Math.round(Math.cos(a) * ${OUTLINE_PX}), Math.round(Math.sin(a) * ${OUTLINE_PX})]);
+    }
+
+    window.__initBaker = function() {
+      const glCanvas = document.getElementById("gl");
+      const gl = glCanvas.getContext("webgl2", { alpha: true, preserveDrawingBuffer: true })
+        || glCanvas.getContext("webgl", { alpha: true, preserveDrawingBuffer: true });
+      if (!gl) throw new Error("WebGL context unavailable");
+      window.__app = new PIXI.Application({
+        view: glCanvas,
+        width: ${CANVAS_W},
+        height: ${CANVAS_H},
+        backgroundAlpha: 0,
+        preserveDrawingBuffer: true,
+        antialias: true,
+        autoStart: false,
+      });
+      window.__glCanvas = glCanvas;
+      window.__maskCanvas = document.getElementById("mask");
+      window.__maskCtx = window.__maskCanvas.getContext("2d");
+      window.__outCanvas = document.getElementById("out");
+      window.__outCtx = window.__outCanvas.getContext("2d");
+      return { ok: true, hasUtSystem: Boolean(window.UtSystem) };
+    };
+
+    function advanceVirtualFrame(model, dtMs) {
+      window.__virtualClockMs += dtMs;
+      window.__breathClockSec += dtMs / 1000;
+      model.elapsedTime = window.__virtualClockMs;
+      model.deltaTime = dtMs;
+      model.update(dtMs);
+    }
+
+    function compressFadeIn(model, ms = 220) {
+      const mm = model.internalModel && model.internalModel.motionManager;
+      if (mm && mm.motionQueueManager && mm.motionQueueManager._motions) {
+        for (const m of mm.motionQueueManager._motions) {
+          if (m && typeof m.setFadeIn === "function") m.setFadeIn(ms);
+        }
+      }
+    }
+
+    window.__ensureCharacter = async function(charKey, modelUrl, idleGroup) {
+      const app = window.__app;
+      const isSwitch = window.__activeChar !== charKey;
+      if (isSwitch && window.__activeChar && window.__models[window.__activeChar]) {
+        window.__models[window.__activeChar].visible = false;
+      }
+      let isNew = false;
+      if (!window.__models[charKey]) {
+        isNew = true;
+        const model = await PIXI.live2d.Live2DModel.from(modelUrl, {
+          autoInteract: false,
+          autoUpdate: false,
+        });
+        const natH = model.height || 2500;
+        const scale = (${CANVAS_H} * 0.92) / natH;
+        model.scale.set(scale);
+        model.anchor.set(0.5, 0.0);
+        model.x = ${CANVAS_W} / 2;
+        model.y = ${CANVAS_H} * 0.035;
+        if (model.internalModel && model.internalModel.eyeBlink) {
+          model.internalModel.eyeBlink = null;
+        }
+        const mm = model.internalModel && model.internalModel.motionManager;
+        if (mm && mm.groups && idleGroup) {
+          mm.groups.idle = idleGroup;
+        }
+        // Register beforeModelUpdate hook so overrides execute AFTER motion/expression/physics
+        // and BEFORE coreModel.update() commits vertex deformations (prevents .exp.json zeroing mouth!).
+        if (model.internalModel && typeof model.internalModel.on === "function") {
+          model.internalModel.on("beforeModelUpdate", () => {
+            const ov = window.__frameOverride[charKey];
+            if (!ov) return;
+            const core = model.internalModel && model.internalModel.coreModel;
+            if (!core) return;
+
+            if (!ov.allowClosedEyes) {
+              if (ov.forceOpenEyes) {
+                core.setParamFloat("PARAM_EYE_L_OPEN", 1.0);
+                core.setParamFloat("PARAM_EYE_R_OPEN", 1.0);
+                core.setParamFloat("PARAM_EYE_L_SMILE", 0.0);
+                core.setParamFloat("PARAM_EYE_R_SMILE", 0.0);
+              } else if (ov.blinkEyeVal !== null) {
+                const curL = core.getParamFloat("PARAM_EYE_L_OPEN");
+                const curR = core.getParamFloat("PARAM_EYE_R_OPEN");
+                core.setParamFloat("PARAM_EYE_L_OPEN", Math.min(curL, ov.blinkEyeVal));
+                core.setParamFloat("PARAM_EYE_R_OPEN", Math.min(curR, ov.blinkEyeVal));
+              } else {
+                if (core.getParamFloat("PARAM_EYE_L_OPEN") < 0.92) core.setParamFloat("PARAM_EYE_L_OPEN", 1.0);
+                if (core.getParamFloat("PARAM_EYE_R_OPEN") < 0.92) core.setParamFloat("PARAM_EYE_R_OPEN", 1.0);
+              }
+            }
+
+            if (ov.breath !== null && Number.isFinite(ov.breath)) {
+              core.setParamFloat("PARAM_BREATH", ov.breath);
+            }
+
+            // Friendly mouth form guard for neutral/idle states so Lisa & others never look upset
+            if (ov.emotion === "neutral") {
+              if (charKey === "lisa") {
+                core.setParamFloat("PARAM_MOUTH_FORM_01", 1.0);
+                const mf2 = core.getParamFloat("PARAM_MOUTH_FORM_02");
+                if (!Number.isFinite(mf2) || mf2 < 0.72) core.setParamFloat("PARAM_MOUTH_FORM_02", 0.72);
+              } else if (charKey === "ako") {
+                core.setParamFloat("PARAM_MOUTH_FORM_01", 1.0);
+                const mf2 = core.getParamFloat("PARAM_MOUTH_FORM_02");
+                if (!Number.isFinite(mf2) || mf2 < 0.35) core.setParamFloat("PARAM_MOUTH_FORM_02", 0.35);
+              } else if (charKey === "yukina") {
+                const mf1 = core.getParamFloat("PARAM_MOUTH_FORM_01");
+                if (!Number.isFinite(mf1) || mf1 < -0.15) core.setParamFloat("PARAM_MOUTH_FORM_01", -0.15);
+              }
+            }
+
+            if (ov.mouthOpen !== null && Number.isFinite(ov.mouthOpen)) {
+              core.setParamFloat("PARAM_MOUTH_OPEN_Y", ov.mouthOpen);
+            }
+
+            window.__lastApplied[charKey] = {
+              mouthOpen: core.getParamFloat("PARAM_MOUTH_OPEN_Y"),
+              mouthForm1: core.getParamFloat("PARAM_MOUTH_FORM_01"),
+              mouthForm2: core.getParamFloat("PARAM_MOUTH_FORM_02"),
+              eyeL: core.getParamFloat("PARAM_EYE_L_OPEN"),
+            };
+          });
+        }
+        app.stage.addChild(model);
+        window.__models[charKey] = model;
+        window.__charIdleGroup[charKey] = idleGroup || "idle01";
+      }
+      const model = window.__models[charKey];
+      model.visible = true;
+      window.__activeChar = charKey;
+      model.update(16);
+      app.renderer.render(app.stage);
+
+      if (isNew || isSwitch) {
+        const idle = window.__charIdleGroup[charKey];
+        if (idle) {
+          try { await model.motion(idle, 0, PIXI.live2d.MotionPriority.NORMAL); } catch (e) {}
+        }
+        for (let w = 0; w < 36; w++) {
+          advanceVirtualFrame(model, ${DT_MS});
+          const core = model.internalModel && model.internalModel.coreModel;
+          if (core) {
+            core.setParamFloat("PARAM_EYE_L_OPEN", 1.0);
+            core.setParamFloat("PARAM_EYE_R_OPEN", 1.0);
+            core.setParamFloat("PARAM_BREATH", 0.5 + 0.5 * Math.sin(window.__breathClockSec * 2.1));
+            core.update();
+          }
+        }
+        app.renderer.render(app.stage);
+      }
+      return { ok: true, prewarmed: isNew || isSwitch, hasPhysics: Boolean(model.internalModel && model.internalModel.physics) };
+    };
+
+    window.__triggerExpMotion = async function({ charKey, expName, motionGroup }) {
+      const model = window.__models[charKey];
+      if (!model) return;
+      if (expName) {
+        try { await model.expression(expName); } catch (e) {}
+      }
+      if (motionGroup) {
+        try {
+          await model.motion(motionGroup, 0, PIXI.live2d.MotionPriority.FORCE);
+          compressFadeIn(model, 220);
+        } catch (e) {}
+      }
+    };
+
+    window.__startShotMotion = async function({ charKey, expName, motionGroup, allowClosedEyes, warmupFrames, emotion }) {
+      const app = window.__app;
+      const model = window.__models[charKey];
+      if (!model) throw new Error("Missing char " + charKey);
+      if (expName) {
+        try { await model.expression(expName); } catch (e) {}
+      }
+      if (motionGroup) {
+        try {
+          await model.motion(motionGroup, 0, PIXI.live2d.MotionPriority.FORCE);
+          compressFadeIn(model, 120);
+        } catch (e) {}
+      }
+      const nWarm = Number.isFinite(warmupFrames) ? warmupFrames : 12;
+      for (let k = 0; k < nWarm; k++) {
+        advanceVirtualFrame(model, ${DT_MS});
+        window.__frameOverride[charKey] = {
+          allowClosedEyes: Boolean(allowClosedEyes),
+          forceOpenEyes: !allowClosedEyes,
+          blinkEyeVal: null,
+          breath: 0.5 + 0.5 * Math.sin(window.__breathClockSec * 2.1),
+          mouthOpen: 0.0,
+          emotion: emotion || "neutral",
+        };
+        app.renderer.render(app.stage);
+      }
+      const core = model.internalModel && model.internalModel.coreModel;
+      return {
+        ok: true,
+        warmed: nWarm,
+        eyeL: core ? core.getParamFloat("PARAM_EYE_L_OPEN") : null,
+        armL: core ? core.getParamFloat("PARAM_ARM_L_A") : null,
+        mouthOpen: core ? core.getParamFloat("PARAM_MOUTH_OPEN_Y") : null,
+        mouthForm1: core ? core.getParamFloat("PARAM_MOUTH_FORM_01") : null,
+        mouthForm2: core ? core.getParamFloat("PARAM_MOUTH_FORM_02") : null,
+      };
+    };
+
+    function compositeWithOutline() {
+      const glC = window.__glCanvas;
+      const mC = window.__maskCanvas;
+      const mCtx = window.__maskCtx;
+      const oCtx = window.__outCtx;
+      mCtx.clearRect(0, 0, ${CANVAS_W}, ${CANVAS_H});
+      mCtx.globalCompositeOperation = "source-over";
+      mCtx.drawImage(glC, 0, 0);
+      mCtx.globalCompositeOperation = "source-in";
+      mCtx.fillStyle = "#FFFFFF";
+      mCtx.fillRect(0, 0, ${CANVAS_W}, ${CANVAS_H});
+      mCtx.globalCompositeOperation = "source-over";
+
+      oCtx.clearRect(0, 0, ${CANVAS_W}, ${CANVAS_H});
+      for (let i = 0; i < OFFSETS.length; i++) {
+        oCtx.drawImage(mC, OFFSETS[i][0], OFFSETS[i][1]);
+      }
+      oCtx.drawImage(glC, 0, 0);
+      return window.__outCanvas.toDataURL("image/png");
+    }
+
+    window.__renderBatch = async function({ charKey, allowClosedEyes, mouthSamples, startIdx, midCuesByFrame, emotion }) {
+      const app = window.__app;
+      const model = window.__models[charKey];
+      const mm = model.internalModel && model.internalModel.motionManager;
+      const idle = window.__charIdleGroup[charKey];
+      let idleRestarts = 0;
+      let cueHits = 0;
+      let activeEmotion = emotion || "neutral";
+      const hairStats = {
+        frontMin: 999, frontMax: -999,
+        sideMin: 999, sideMax: -999,
+        backMin: 999, backMax: -999,
+      };
+      const mouthReadback = [];
+      const out = [];
+
+      for (let j = 0; j < mouthSamples.length; j++) {
+        const i = startIdx + j;
+        if (midCuesByFrame && midCuesByFrame[i]) {
+          const cue = midCuesByFrame[i];
+          if (cue.emotion) activeEmotion = cue.emotion;
+          await window.__triggerExpMotion({ charKey, expName: cue.expName, motionGroup: cue.motionGroup });
+          cueHits++;
+        }
+
+        advanceVirtualFrame(model, ${DT_MS});
+
+        if (mm && typeof mm.isFinished === "function" && mm.isFinished() && idle) {
+          try {
+            model.motion(idle, 0, PIXI.live2d.MotionPriority.IDLE);
+            idleRestarts++;
+          } catch (e) {}
+        }
+
+        const phase = Math.floor(window.__breathClockSec * 30) % 96;
+        const isBlink = !allowClosedEyes && i >= 10 && phase >= 88 && phase <= 91;
+        const eyeVal = phase === 88 ? 0.45 : phase === 89 ? 0.08 : phase === 90 ? 0.12 : phase === 91 ? 0.55 : null;
+
+        window.__frameOverride[charKey] = {
+          allowClosedEyes: Boolean(allowClosedEyes),
+          forceOpenEyes: !allowClosedEyes && i < 10,
+          blinkEyeVal: isBlink ? eyeVal : null,
+          breath: 0.5 + 0.5 * Math.sin(window.__breathClockSec * 2.2),
+          mouthOpen: mouthSamples[j],
+          emotion: activeEmotion,
+        };
+
+        app.renderer.render(app.stage);
+
+        // Read back actual parameters committed to coreModel.update() inside beforeModelUpdate
+        const applied = window.__lastApplied[charKey];
+        const core = model.internalModel && model.internalModel.coreModel;
+        if (applied) {
+          mouthReadback.push(Number.isFinite(applied.mouthOpen) ? applied.mouthOpen : -1);
+        } else if (core) {
+          const mOpen = core.getParamFloat("PARAM_MOUTH_OPEN_Y");
+          mouthReadback.push(Number.isFinite(mOpen) ? mOpen : -1);
+        }
+        if (core) {
+          const hf = core.getParamFloat("PARAM_HAIR_FRONT");
+          const hs = core.getParamFloat("PARAM_HAIR_SIDE");
+          const hb = core.getParamFloat("PARAM_HAIR_BACK");
+          if (Number.isFinite(hf)) { hairStats.frontMin = Math.min(hairStats.frontMin, hf); hairStats.frontMax = Math.max(hairStats.frontMax, hf); }
+          if (Number.isFinite(hs)) { hairStats.sideMin = Math.min(hairStats.sideMin, hs); hairStats.sideMax = Math.max(hairStats.sideMax, hs); }
+          if (Number.isFinite(hb)) { hairStats.backMin = Math.min(hairStats.backMin, hb); hairStats.backMax = Math.max(hairStats.backMax, hb); }
+        }
+        out.push(compositeWithOutline());
+      }
+      return { frames: out, idleRestarts, cueHits, hairStats, mouthReadback };
+    };
+  </script>
+</body>
+</html>`;
+
+function startServer() {
+  const vendorFiles = {
+    "/vendor/live2d.min.js": path.join(PROJECT_ROOT, "vendor", "live2d.min.js"),
+    "/vendor/pixi.min.js": path.join(PROJECT_ROOT, "node_modules", "pixi.js", "dist", "browser", "pixi.min.js"),
+    "/vendor/cubism2.min.js": path.join(PROJECT_ROOT, "node_modules", "pixi-live2d-display", "dist", "cubism2.min.js"),
+  };
+  const server = http.createServer((req, res) => {
+    const reqPath = decodeURIComponent((req.url || "/").split("?")[0]);
+    if (reqPath === "/baker.html") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(BAKER_HTML);
+      return;
+    }
+    if (vendorFiles[reqPath]) {
+      res.writeHead(200, { "Content-Type": "application/javascript; charset=utf-8" });
+      fs.createReadStream(vendorFiles[reqPath]).pipe(res);
+      return;
+    }
+    if (reqPath.startsWith("/models/")) {
+      const target = path.resolve(MODELS_ROOT, reqPath.slice("/models/".length));
+      if (!target.startsWith(MODELS_ROOT) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+        res.writeHead(404);
+        res.end("Not found");
+        return;
+      }
+      const ext = path.extname(target).toLowerCase();
+      res.writeHead(200, { "Content-Type": MIME_MAP[ext] || "application/octet-stream" });
+      fs.createReadStream(target).pipe(res);
+      return;
+    }
+    res.writeHead(404);
+    res.end("Not found");
+  });
+  return new Promise((resolve) => {
+    server.listen(0, "127.0.0.1", () => resolve({ server, port: server.address().port }));
+  });
+}
+
+function spawnFfmpegWriter(argsList) {
+  const proc = spawn("ffmpeg", argsList, { stdio: ["pipe", "inherit", "pipe"] });
+  proc.setMaxListeners(50);
+  let errBuf = "";
+  proc.stderr.on("data", (d) => { errBuf += d.toString("utf8"); });
+  return {
+    writePng: (buf) =>
+      new Promise((resolve) => {
+        if (!proc.stdin.write(buf)) proc.stdin.once("drain", resolve);
+        else resolve();
+      }),
+    close: () =>
+      new Promise((resolve, reject) => {
+        proc.stdin.end();
+        proc.once("close", (code) => {
+          if (code === 0) resolve();
+          else reject(new Error(`ffmpeg exited ${code}: ${errBuf}`));
+        });
+      }),
+  };
+}
+
+function makeProresWriter(outMovPath) {
+  return spawnFfmpegWriter([
+    "-y", "-loglevel", "error",
+    "-f", "image2pipe", "-vcodec", "png", "-framerate", String(CLIP_FPS), "-i", "pipe:0",
+    "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-alpha_bits", "16",
+    "-an", outMovPath,
+  ]);
+}
+
+function makeWebmAlphaWriter(outWebmPath) {
+  return spawnFfmpegWriter([
+    "-y", "-loglevel", "error",
+    "-f", "image2pipe", "-vcodec", "png", "-framerate", String(CLIP_FPS), "-i", "pipe:0",
+    "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p",
+    "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
+    "-crf", "24", "-b:v", "0",
+    "-deadline", "realtime", "-cpu-used", "6", "-auto-alt-ref", "0",
+    "-an", outWebmPath,
+  ]);
+}
+
+function sampleMouthAt30fps(shot, speaking, nFrames, isMockProvider) {
+  const env = shot.mouth_envelope || [];
+  const envFps = shot.mouth_envelope_fps || 30;
+  const speakFrames = Math.max(1, Math.floor(shot.duration_sec * envFps));
+  const speakSlice = env.slice(0, speakFrames);
+  const satRatio = speakSlice.length ? speakSlice.filter((v) => v >= 0.85).length / speakSlice.length : 0;
+  const useSynthetic = speaking && isMockProvider && satRatio >= 0.72;
+
+  const raw = [];
+  for (let i = 0; i < nFrames; i++) {
+    const t = i / CLIP_FPS;
+    if (!speaking || t >= shot.duration_sec) {
+      raw.push(0.0);
+    } else if (useSynthetic) {
+      const chunk = (shot.subtitle_chunks || []).find((c) => t >= c.start_sec && t < c.end_sec);
+      if (chunk && chunk.end_sec - t < 0.08) {
+        raw.push(0.06);
+      } else {
+        const wave = 0.5 + 0.5 * Math.sin(t * Math.PI * 2 * 4.35);
+        const accent = 0.75 + 0.25 * Math.sin(t * Math.PI * 2 * 1.4);
+        raw.push(Math.min(1.0, wave * accent * 1.05));
+      }
+    } else {
+      const idx = Math.min(env.length - 1, Math.max(0, Math.floor(t * envFps)));
+      const rms = env[idx] || 0;
+      raw.push(rms < 0.12 ? 0.0 : Math.min(1.0, 0.22 + rms * 0.85));
+    }
+  }
+  // Smooth attack/release envelope for natural lip motion
+  const out = [];
+  let prev = 0.0;
+  for (let i = 0; i < raw.length; i++) {
+    const target = raw[i];
+    const coeff = target > prev ? 0.55 : 0.35;
+    prev = prev + (target - prev) * coeff;
+    if (target === 0 && prev < 0.015) prev = 0.0;
+    out.push(Math.round(prev * 1000) / 1000);
+  }
+  return { samples: out, synthetic: useSynthetic };
+}
+
+async function main() {
+  const t0 = Date.now();
+  const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, "utf-8"));
+  const isMock = manifest.provider === "mock";
+  const webmOutDir = path.join(PROJECT_ROOT, "public", "assets", "clips_30fps", manifest.project_id);
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+  fs.mkdirSync(webmOutDir, { recursive: true });
+
+  const charMeta = {};
+  for (const ck of ["yukina", "lisa", "ako"]) {
+    charMeta[ck] = JSON.parse(fs.readFileSync(path.join(MODELS_ROOT, ck, "meta.json"), "utf-8"));
+  }
+
+  const { server, port } = await startServer();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const browser = await chromium.launch({
+    executablePath: CHROME_EXE,
+    headless: true,
+    args: ["--enable-webgl", "--ignore-gpu-blocklist", "--use-gl=angle", "--use-angle=swiftshader"],
+  });
+
+  const leftMov = path.join(OUT_DIR, "left_character_30fps_alpha.mov");
+  const rightMov = path.join(OUT_DIR, "right_character_30fps_alpha.mov");
+  const leftWebm = path.join(webmOutDir, "left_30fps_alpha.webm");
+  const rightWebm = path.join(webmOutDir, "right_30fps_alpha.webm");
+
+  const writers = (QUICK_S01_OUT || QUICK_MOUTH_OUT) ? null : {
+    left: [makeProresWriter(leftMov), makeWebmAlphaWriter(leftWebm)],
+    right: [makeProresWriter(rightMov), makeWebmAlphaWriter(rightWebm)],
+  };
+
+  let totalFramesRendered = 0;
+  try {
+    const page = await browser.newPage({ viewport: { width: CANVAS_W, height: CANVAS_H }, deviceScaleFactor: 1 });
+    await page.goto(`${baseUrl}/baker.html`, { waitUntil: "networkidle" });
+    const initInfo = await page.evaluate(() => window.__initBaker());
+    console.log(`[30fps-v28] Ready (UtSystem=${initInfo.hasUtSystem}, dt=${DT_MS.toFixed(3)}ms, beforeModelUpdate=ON)`);
+
+    if (QUICK_MOUTH_OUT) {
+      const cases = [
+        { label: "lisa_idle (neutral)", ck: "lisa", emotion: "neutral", mouth: 0.0 },
+        { label: "lisa_speak (0.85)", ck: "lisa", emotion: "neutral", mouth: 0.85 },
+        { label: "yukina_speak (0.85)", ck: "yukina", emotion: "neutral", mouth: 0.85 },
+        { label: "ako_speak (0.85)", ck: "ako", emotion: "happy", mouth: 0.85 },
+      ];
+      const shotsOut = [];
+      for (const cs of cases) {
+        const semMap = charMeta[cs.ck]?.semantic_motions || {};
+        const idleGroup = semMap.idle || "idle01";
+        await page.evaluate(
+          ({ c, u, idle }) => window.__ensureCharacter(c, u, idle),
+          { c: cs.ck, u: `/models/${cs.ck}/model.json`, idle: idleGroup }
+        );
+        const expName = (EMOTION_EXP_MAP[cs.ck] && EMOTION_EXP_MAP[cs.ck][cs.emotion]) || EMOTION_EXP_MAP[cs.ck]?.neutral;
+        const warmInfo = await page.evaluate((a) => window.__startShotMotion(a), {
+          charKey: cs.ck, expName, motionGroup: idleGroup, allowClosedEyes: false, warmupFrames: 18, emotion: cs.emotion,
+        });
+        const res = await page.evaluate((a) => window.__renderBatch(a), {
+          charKey: cs.ck, allowClosedEyes: false, mouthSamples: [cs.mouth], startIdx: 0, midCuesByFrame: {}, emotion: cs.emotion,
+        });
+        const readMouth = res.mouthReadback[0];
+        console.log(`[QUICK_MOUTH] ${cs.label}: req=${cs.mouth} readback_mouth=${readMouth.toFixed(3)} mf1=${warmInfo.mouthForm1} mf2=${warmInfo.mouthForm2} eyeL=${warmInfo.eyeL}`);
+        if (cs.mouth > 0.5 && readMouth < 0.45) {
+          throw new Error(`ASSERT FAIL: ${cs.label} mouthReadback=${readMouth} < 0.45`);
+        }
+        shotsOut.push({ label: `${cs.label} m=${readMouth.toFixed(2)}`, url: res.frames[0] });
+      }
+      fs.mkdirSync(path.dirname(QUICK_MOUTH_OUT), { recursive: true });
+      const dataUrl = await page.evaluate(async (items) => {
+        const c = document.createElement("canvas");
+        c.width = items.length * 380;
+        c.height = 560;
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = "#2d2f38";
+        ctx.fillRect(0, 0, c.width, c.height);
+        const load = (src) => new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.src = src; });
+        ctx.font = "bold 18px sans-serif";
+        ctx.fillStyle = "#ffd980";
+        for (let i = 0; i < items.length; i++) {
+          const im = await load(items[i].url);
+          ctx.fillText(items[i].label, i * 380 + 16, 28);
+          ctx.drawImage(im, i * 380 + 10, 40, 360, 504);
+        }
+        return c.toDataURL("image/png");
+      }, shotsOut);
+      fs.writeFileSync(QUICK_MOUTH_OUT, Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64"));
+      console.log(`[30fps-v28] QUICK_MOUTH saved -> ${QUICK_MOUTH_OUT} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+      return;
+    }
+
+    if (QUICK_S01_OUT) {
+      const shot0 = manifest.shots[0];
+      const quickFrames = [];
+      for (const side of ["left", "right"]) {
+        const slot = shot0.stage?.[side];
+        const ck = slot.character;
+        const semMap = charMeta[ck]?.semantic_motions || {};
+        const idleGroup = semMap.idle || "idle01";
+        await page.evaluate(
+          ({ c, u, idle }) => window.__ensureCharacter(c, u, idle),
+          { c: ck, u: `/models/${ck}/model.json`, idle: idleGroup }
+        );
+        const expName = (EMOTION_EXP_MAP[ck] && EMOTION_EXP_MAP[ck][slot.emotion]) || EMOTION_EXP_MAP[ck]?.neutral;
+        const motionGroup = semMap[slot.motion || "idle"] || idleGroup;
+        const warmInfo = await page.evaluate((a) => window.__startShotMotion(a), {
+          charKey: ck, expName, motionGroup, allowClosedEyes: false, warmupFrames: 24,
+        });
+        console.log(`[QUICK_S01] ${side} (${ck}) warmed:`, warmInfo);
+        const res = await page.evaluate((a) => window.__renderBatch(a), {
+          charKey: ck, allowClosedEyes: false, mouthSamples: [0, 0.25, 0.45, 0.2, 0], startIdx: 0, midCuesByFrame: {},
+        });
+        quickFrames.push(res.frames);
+      }
+      fs.mkdirSync(path.dirname(QUICK_S01_OUT), { recursive: true });
+      const dataUrl = await page.evaluate(async ([leftArr, rightArr]) => {
+        const c = document.createElement("canvas");
+        c.width = 5 * 360;
+        c.height = 2 * 504;
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = "#26282e";
+        ctx.fillRect(0, 0, c.width, c.height);
+        const load = (src) => new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.src = src; });
+        for (let r = 0; r < 2; r++) {
+          const arr = r === 0 ? leftArr : rightArr;
+          for (let i = 0; i < arr.length; i++) {
+            const im = await load(arr[i]);
+            ctx.drawImage(im, i * 360, r * 504, 360, 504);
+          }
+        }
+        return c.toDataURL("image/png");
+      }, quickFrames);
+      fs.writeFileSync(QUICK_S01_OUT, Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64"));
+      console.log(`[30fps-v26] QUICK_S01 saved -> ${QUICK_S01_OUT} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+      return;
+    }
+
+    for (const side of ["left", "right"]) {
+      const ts = Date.now();
+      let sideFrames = 0;
+      const hairAgg = { frontMin: 999, frontMax: -999, sideMin: 999, sideMax: -999, backMin: 999, backMax: -999 };
+      for (const shot of manifest.shots) {
+        const audioFrames = Math.max(1, Math.round(shot.duration_sec * CLIP_FPS));
+        const pauseFrames = Math.max(0, Math.round((shot.pause_after || 0) * CLIP_FPS));
+        const nFrames = Math.max(15, audioFrames + pauseFrames);
+        const slot = shot.stage?.[side];
+        if (!slot) continue;
+
+        const ck = slot.character;
+        const semMap = charMeta[ck]?.semantic_motions || {};
+        const idleGroup = semMap.idle || "idle01";
+        const ensureRes = await page.evaluate(
+          ({ c, u, idle }) => window.__ensureCharacter(c, u, idle),
+          { c: ck, u: `/models/${ck}/model.json`, idle: idleGroup }
+        );
+
+        const expName = (EMOTION_EXP_MAP[ck] && EMOTION_EXP_MAP[ck][slot.emotion]) || EMOTION_EXP_MAP[ck]?.neutral;
+        const motionGroup = semMap[slot.motion || "idle"] || idleGroup;
+        const allowClosedEyes = slot.emotion === "sigh";
+        const { samples: allMouth, synthetic } = sampleMouthAt30fps(shot, Boolean(slot.speaking), nFrames, isMock);
+
+        const midCuesByFrame = {};
+        for (const cue of slot.mid_cues || []) {
+          const cf = Math.max(1, Math.min(nFrames - 1, Math.round((cue.at_sec || 0) * CLIP_FPS)));
+          midCuesByFrame[cf] = {
+            expName: cue.emotion ? ((EMOTION_EXP_MAP[ck] && EMOTION_EXP_MAP[ck][cue.emotion]) || null) : null,
+            motionGroup: cue.motion ? (semMap[cue.motion] || cue.motion) : null,
+          };
+        }
+
+        await page.evaluate((a) => window.__startShotMotion(a), {
+          charKey: ck, expName, motionGroup, allowClosedEyes, warmupFrames: ensureRes.prewarmed ? 28 : 12, emotion: slot.emotion,
+        });
+
+        let totalIdleRestarts = 0;
+        let totalCueHits = 0;
+        let shotMouthAll = [];
+        const BATCH = 25;
+        for (let idx = 0; idx < nFrames; idx += BATCH) {
+          const slice = allMouth.slice(idx, idx + BATCH);
+          const res = await page.evaluate(
+            (a) => window.__renderBatch(a),
+            { charKey: ck, allowClosedEyes, mouthSamples: slice, startIdx: idx, midCuesByFrame, emotion: slot.emotion }
+          );
+          totalIdleRestarts += res.idleRestarts;
+          totalCueHits += res.cueHits;
+          shotMouthAll = shotMouthAll.concat(res.mouthReadback || []);
+          hairAgg.frontMin = Math.min(hairAgg.frontMin, res.hairStats.frontMin);
+          hairAgg.frontMax = Math.max(hairAgg.frontMax, res.hairStats.frontMax);
+          hairAgg.sideMin = Math.min(hairAgg.sideMin, res.hairStats.sideMin);
+          hairAgg.sideMax = Math.max(hairAgg.sideMax, res.hairStats.sideMax);
+          hairAgg.backMin = Math.min(hairAgg.backMin, res.hairStats.backMin);
+          hairAgg.backMax = Math.max(hairAgg.backMax, res.hairStats.backMax);
+
+          for (const url of res.frames) {
+            const buf = Buffer.from(url.slice(url.indexOf(",") + 1), "base64");
+            await Promise.all(writers[side].map((w) => w.writePng(buf)));
+          }
+        }
+        const mValid = shotMouthAll.filter((v) => v >= 0);
+        const mMean = mValid.length ? mValid.reduce((a, b) => a + b, 0) / mValid.length : 0;
+        const mMax = mValid.length ? Math.max(...mValid) : 0;
+        if (slot.speaking && mMax < 0.45) {
+          throw new Error(`MOUTH ASSERT FAIL: ${shot.shot_id}_${side} (${ck}) speaking mMax=${mMax.toFixed(3)} < 0.45`);
+        }
+        if (!slot.speaking && mMax > 0.05) {
+          throw new Error(`MOUTH ASSERT FAIL: ${shot.shot_id}_${side} (${ck}) silent mMax=${mMax.toFixed(3)} > 0.05`);
+        }
+        sideFrames += nFrames;
+        totalFramesRendered += nFrames;
+        console.log(
+          `[30fps-v28] ${shot.shot_id}_${side} (${ck}, spk=${Boolean(slot.speaking)}, mMean=${mMean.toFixed(3)}, mMax=${mMax.toFixed(3)}, cues=${totalCueHits}, idle=${totalIdleRestarts}, lip=${synthetic ? "rhythm" : "rms"}) -> ${nFrames}f`
+        );
+      }
+      await Promise.all(writers[side].map((w) => w.close()));
+      const movMb = (fs.statSync(side === "left" ? leftMov : rightMov).size / 1024 / 1024).toFixed(2);
+      const webmMb = (fs.statSync(side === "left" ? leftWebm : rightWebm).size / 1024 / 1024).toFixed(2);
+      console.log(
+        `[30fps-v26] ${side} DONE: ${sideFrames}f in ${((Date.now() - ts) / 1000).toFixed(1)}s | MOV=${movMb}MB | WebM=${webmMb}MB | hairF=[${hairAgg.frontMin.toFixed(3)},${hairAgg.frontMax.toFixed(3)}] hairS=[${hairAgg.sideMin.toFixed(3)},${hairAgg.sideMax.toFixed(3)}] hairB=[${hairAgg.backMin.toFixed(3)},${hairAgg.backMax.toFixed(3)}]`
+      );
+    }
+  } finally {
+    await browser.close();
+    server.close();
+  }
+
+  console.log(`[30fps-v26] ALL DONE: ${totalFramesRendered} frames in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

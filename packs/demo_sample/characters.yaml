@@ -1,0 +1,17 @@
+characters:
+  sora:
+    display_name: "Sora"
+    provider: "mock"
+    voice_id: "demo_sora"
+    default_image: "assets/chars/sora_closed.png"
+    default_speed: 1.0
+    extra_params:
+      format: "wav"
+  hana:
+    display_name: "Hana"
+    provider: "mock"
+    voice_id: "demo_hana"
+    default_image: "assets/chars/hana_closed.png"
+    default_speed: 1.0
+    extra_params:
+      format: "wav"

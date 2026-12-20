@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kira-studio"
+version = "0.1.0"
+description = "KiraStudio: Pluggable anime manzai / character dialogue automation pipeline (GPT-SoVITS + Remotion 9:16 + DaVinci Resolve)"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.7",
+    "httpx>=0.27",
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4",
+]
+subtitles = [
+    "jieba>=0.42",
+]
+
+[project.scripts]
+kirastudio = "dubbing_pipeline.cli:main"
+dubpipe = "dubbing_pipeline.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

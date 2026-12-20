@@ -1,0 +1,192 @@
+from __future__ import annotations
+
+from enum import Enum
+from typing import Any
+
+from pydantic import BaseModel, Field, field_validator
+
+
+class VisualMode(str, Enum):
+    """镜头视觉渲染模式（用于与本机 ComfyUI / Remotion 舞台分层对接）。"""
+
+    STATIC = "static"
+    COMFY_I2V = "comfy_i2v"
+    COMFY_T2I = "comfy_t2i"
+    COMFY_LIPSYNC = "comfy_lipsync"
+    STAGE_2D = "stage_2d"
+
+
+class MidCue(BaseModel):
+    """V2.6 句中微表演切换点（表情/动作）。"""
+
+    at_sec: float = Field(..., ge=0.0)
+    emotion: str | None = Field(default=None)
+    motion: str | None = Field(default=None)
+
+
+class StageSlot(BaseModel):
+    """V2 2D 舞台单个站位配置。"""
+
+    character: str = Field(..., min_length=1)
+    emotion: str = Field(default="neutral")
+    speaking: bool = Field(default=False)
+    image: str | None = Field(default=None)
+    motion: str | None = Field(default=None)
+    action: str | None = Field(default=None)
+    action_at_sec: float | None = Field(default=None, ge=0.0)
+    mid_cues: list[MidCue] = Field(default_factory=list)
+
+
+class StageLayout(BaseModel):
+    """V2 2D 舞台多人同框站位布局。"""
+
+    left: StageSlot | None = None
+    right: StageSlot | None = None
+    center: StageSlot | None = None
+
+
+class PropItem(BaseModel):
+    """V2 下半屏贴纸道具动效项。"""
+
+    id: str = Field(..., min_length=1)
+    image: str | None = None
+    prop_prompt: str | None = None
+    source_query: str | None = None
+    slot: str | None = Field(default=None)
+    style: str | None = Field(default=None)
+    caption: str | None = Field(default=None)
+    show_caption: bool = Field(default=False)
+    anim: str = Field(default="pop_in")
+    physics: str | None = Field(default=None)
+    count: int = Field(default=1, ge=1, le=20)
+    pos: list[float] = Field(default_factory=lambda: [0.5, 0.72])
+    scale: float = Field(default=1.0, gt=0.05, le=5.0)
+    at_sec: float = Field(default=0.0, ge=0.0)
+
+
+class SfxCue(BaseModel):
+    """V2 综艺音效踩点。"""
+
+    name: str = Field(..., min_length=1)
+    at_sec: float = Field(default=0.0, ge=0.0)
+    volume: float = Field(default=1.0, ge=0.0, le=2.0)
+
+
+class Shot(BaseModel):
+    """单个镜头的结构化定义。"""
+
+    shot_id: str = Field(..., min_length=1, description="镜头编号，如 S01")
+    character: str = Field(..., min_length=1, description="角色 key，需对应 characters.yaml")
+    text: str = Field(..., min_length=1, description="台词正文")
+    emotion: str = Field(default="neutral", description="情绪标签，如 happy/frustrated/sigh")
+    lang: str | None = Field(default=None, description="可选单句语种覆盖：zh / ja / auto")
+    image: str | None = Field(default=None, description="立绘/卡面/首帧路径，留空则回退角色默认图")
+    last_image: str | None = Field(default=None, description="可选末帧路径（用于 H3 首尾帧转场）")
+    pause_after: float = Field(default=0.35, ge=0.0, le=10.0, description="本句结束后停顿秒数")
+    speed: float | None = Field(default=None, gt=0.25, le=2.5, description="可选语速覆盖")
+
+    # 预留的 ComfyUI / Flow 视觉渲染字段
+    visual_mode: VisualMode = Field(default=VisualMode.STATIC, description="画面渲染模式")
+    motion_prompt: str | None = Field(default=None, description="动态镜头提示词（comfy_i2v / comfy_t2i）")
+    seed: int | None = Field(default=None, ge=0, description="可选随机种子，便于锁定抽卡结果")
+    use_upscale: bool = Field(default=False, description="是否开启 ComfyUI 2x 动漫超分")
+    video_clip: str | None = Field(default=None, description="可选外部直贴视频切片路径（如 Google Flow / H3 成片）")
+
+    # V2 竖屏漫才 2D 舞台扩展字段
+    background: str | None = Field(default=None, description="可选单镜背景覆盖")
+    theater_bg: str | None = Field(default=None, description="V2.3 下半屏小剧场背景预设")
+    stage: StageLayout | None = Field(default=None, description="双人/多人同框站位配置")
+    props: list[PropItem] = Field(default_factory=list, description="下半屏贴纸道具列表")
+    sfx: list[SfxCue] = Field(default_factory=list, description="音效踩点列表")
+
+    @field_validator("shot_id", "character", "text", mode="before")
+    @classmethod
+    def _strip_required_str(cls, v: Any) -> Any:
+        if isinstance(v, str):
+            return v.strip()
+        return v
+
+    @field_validator("lang", mode="before")
+    @classmethod
+    def _validate_lang(cls, v: Any) -> str | None:
+        if v is None:
+            return None
+        val = str(v).strip().lower()
+        if not val:
+            return None
+        if val not in {"zh", "ja", "auto"}:
+            raise ValueError(f"Unsupported shot lang '{v}' (allowed: zh, ja, auto)")
+        return val
+
+
+class ScriptDocument(BaseModel):
+    """完整剧本文件模型。"""
+
+    title: str = Field(..., min_length=1)
+    project_id: str = Field(..., min_length=1, pattern=r"^[A-Za-z0-9_\-]+$")
+    default_pause_after: float = Field(default=0.35, ge=0.0, le=10.0)
+    aspect_ratio: str = Field(default="16:9")
+    bgm: str | None = Field(default=None)
+    default_bg: str | None = Field(default=None)
+    shots: list[Shot] = Field(..., min_length=1)
+
+    @field_validator("shots")
+    @classmethod
+    def _ensure_unique_shot_ids(cls, shots: list[Shot]) -> list[Shot]:
+        seen: set[str] = set()
+        for s in shots:
+            if s.shot_id in seen:
+                raise ValueError(f"Duplicate shot_id found in script: {s.shot_id}")
+            seen.add(s.shot_id)
+        return shots
+
+
+class CharacterConfig(BaseModel):
+    """单个角色的配音与默认立绘配置。"""
+
+    display_name: str
+    provider: str = "fish_audio"
+    voice_id: str
+    default_image: str | None = None
+    default_speed: float = Field(default=1.0, gt=0.25, le=2.5)
+    extra_params: dict[str, Any] = Field(default_factory=dict)
+
+
+class CharactersRegistry(BaseModel):
+    characters: dict[str, CharacterConfig] = Field(default_factory=dict)
+
+    def get_character(self, key: str) -> CharacterConfig:
+        if key not in self.characters:
+            available = ", ".join(sorted(self.characters.keys()))
+            raise KeyError(f"Character '{key}' not found in characters.yaml (available: {available})")
+        return self.characters[key]
+
+
+class PipelineSettings(BaseModel):
+    default_tts_provider: str = "mock"
+    output_dir: str = "output"
+    audio_cache_dir: str = "output/audio_cache"
+    visual_cache_dir: str = "output/visual_cache"
+    tts_concurrency: int = Field(default=3, ge=1, le=32)
+    tts_max_retries: int = Field(default=3, ge=0, le=10)
+    tts_timeout_sec: float = Field(default=45.0, gt=1.0)
+
+
+class AudioSettings(BaseModel):
+    target_lufs: float = -16.0
+    trim_silence: bool = True
+    default_pause_after_sec: float = 0.35
+
+
+class ComfyUISettings(BaseModel):
+    enabled: bool = False
+    base_url: str = "http://127.0.0.1:8000"
+    concurrency: int = Field(default=1, ge=1, le=2)
+    default_upscale_in_draft: bool = False
+    workflows: dict[str, str] = Field(default_factory=dict)
+
+
+class SettingsBundle(BaseModel):
+    pipeline: PipelineSettings = Field(default_factory=PipelineSettings)
+    audio: AudioSettings = Field(default_factory=AudioSettings)
+    comfyui: ComfyUISettings = Field(default_factory=ComfyUISettings)

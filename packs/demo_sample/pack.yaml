@@ -1,0 +1,8 @@
+name: demo_sample
+display_name: "KiraStudio Zero-Copyright Demo Pack"
+version: "0.1.0"
+character_mode: "png"
+characters_file: "characters.yaml"
+voice_refs_file: "voice_refs.example.json"
+assets_dir: "assets"
+default_bg: "assets/bg/bg_studio.png"

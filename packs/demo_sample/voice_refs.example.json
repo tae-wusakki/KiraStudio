@@ -1,0 +1,35 @@
+{
+  "version": "1.1",
+  "default_api_url": "http://127.0.0.1:9880",
+  "default_text_lang": "zh",
+  "model_profiles": {
+    "v2": {
+      "gpt_weights_path": "GPT_SoVITS/pretrained_models/gsv-v2final-pretrained/s1bert25hz-5kh-longer-epoch=12-step=369668.ckpt",
+      "sovits_weights_path": "GPT_SoVITS/pretrained_models/gsv-v2final-pretrained/s2G2333k.pth"
+    },
+    "v2Pro": {
+      "gpt_weights_path": "GPT_SoVITS/pretrained_models/s1v3.ckpt",
+      "sovits_weights_path": "GPT_SoVITS/pretrained_models/v2Pro/s2Gv2Pro.pth"
+    }
+  },
+  "characters": {
+    "sora": {
+      "char_key": "sora",
+      "display_name": "Sora",
+      "model_profile": "v2",
+      "ref_audio_path": "packs/demo_sample/refs/sora_ref.wav",
+      "prompt_text": "こんにちは、今日もリハーサルを始めましょう。",
+      "prompt_lang": "ja",
+      "text_lang": "zh"
+    },
+    "hana": {
+      "char_key": "hana",
+      "display_name": "Hana",
+      "model_profile": "v2Pro",
+      "ref_audio_path": "packs/demo_sample/refs/hana_ref.wav",
+      "prompt_text": "ちょっと休憩して、お茶でも飲まない？",
+      "prompt_lang": "ja",
+      "text_lang": "zh"
+    }
+  }
+}
