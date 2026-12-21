@@ -43,11 +43,12 @@ def _cmd_run(args: argparse.Namespace) -> int:
     base_dir = Path(args.base_dir).resolve()
     _load_dotenv_if_present(base_dir / ".env")
     characters_path = args.characters
+    pack_dir_arg: Path | None = None
+    voice_refs_arg: Path | None = None
     if args.pack:
-        pack_dir, pack_cfg = load_pack(args.pack)
-        os.environ.setdefault("KIRA_PACK_DIR", str(pack_dir))
-        os.environ.setdefault("GPT_SOVITS_VOICE_REFS", str(pack_cfg.resolve_voice_refs_path(pack_dir)))
-        characters_path = str(pack_cfg.resolve_characters_path(pack_dir))
+        pack_dir_arg, pack_cfg = load_pack(args.pack)
+        voice_refs_arg = pack_cfg.resolve_voice_refs_path(pack_dir_arg)
+        characters_path = str(pack_cfg.resolve_characters_path(pack_dir_arg))
     summary = run_pipeline_sync(
         script_path=args.script,
         characters_path=characters_path,
@@ -55,6 +56,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
         provider_override=args.provider,
         base_dir=base_dir,
         output_dir_override=args.output_dir,
+        pack_dir=pack_dir_arg,
+        voice_refs_path=voice_refs_arg,
     )
     print(f"完成项目: {summary.title} ({summary.project_id}) | Provider: {summary.provider}")
     for s in summary.shots:

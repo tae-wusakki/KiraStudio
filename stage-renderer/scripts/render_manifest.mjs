@@ -77,22 +77,22 @@ for (const shot of manifest.shots) {
 
 fs.writeFileSync(path.join(jobDir, "manifest.json"), JSON.stringify(manifest, null, 2), "utf-8");
 
-const chromeExe = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
+const compositionId = manifest.template === "galgame_16x9" ? "GalgameStage" : "ManzaiStage";
+const chromeExe = process.env.KIRA_CHROME_EXE || "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
 const remotionBin = path.join(projectRoot, "node_modules", "@remotion", "cli", "remotion-cli.js");
 fs.mkdirSync(path.dirname(path.resolve(outArg)), { recursive: true });
 
-console.log(`Rendering Remotion composition ManzaiStage -> ${outArg}`);
-execFileSync(
-  process.execPath,
-  [
-    remotionBin,
-    "render",
-    "src/index.ts",
-    "ManzaiStage",
-    path.resolve(outArg),
-    `--browser-executable=${chromeExe}`,
-    "--codec=h264",
-    "--log=info",
-  ],
-  { cwd: projectRoot, stdio: "inherit" }
-);
+const remotionArgs = [
+  remotionBin,
+  "render",
+  "src/index.ts",
+  compositionId,
+  path.resolve(outArg),
+];
+if (chromeExe && fs.existsSync(chromeExe)) {
+  remotionArgs.push(`--browser-executable=${chromeExe}`);
+}
+remotionArgs.push("--codec=h264", "--log=info");
+
+console.log(`Rendering Remotion composition ${compositionId} -> ${outArg}`);
+execFileSync(process.execPath, remotionArgs, { cwd: projectRoot, stdio: "inherit" });

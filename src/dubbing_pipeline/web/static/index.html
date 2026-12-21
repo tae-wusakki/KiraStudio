@@ -856,7 +856,12 @@
             if (job.status === "succeeded") {
               if (kind === "run") {
                 state.manifestExists = true;
-                await loadState(state.scriptName, true);
+                updatePipelineSummary();
+                if (state.dirty) {
+                  setProgress(100, "合成已完成（保留未保存草稿）", "检测到本地有未保存修改，已保留当前编辑内容，请先保存后再刷新", "warn", job.logs);
+                } else {
+                  await loadState(state.scriptName, true);
+                }
               }
               if (job.result && job.result.video_url) {
                 showPreviewVideo(`${job.result.video_url}?t=${Date.now()}`);
@@ -1020,9 +1025,13 @@
           setDirty(true);
           renderAll();
         });
-        card.querySelector('[data-act="synth"]').addEventListener("click", async () => {
+        const synthBtn = card.querySelector('[data-act="synth"]');
+        synthBtn.addEventListener("click", async () => {
           const shot = state.script.shots[idx];
           const provider = $("providerSelect").value;
+          synthBtn.disabled = true;
+          const prevLabel = synthBtn.textContent;
+          synthBtn.textContent = "合成中…";
           setProgress(25, "单句合成", `正在为 ${shot.shot_id} 合成 (${provider})…`, "warn");
           try {
             const res = await fetch(`/api/shots/${encodeURIComponent(shot.shot_id)}/synth`, {
@@ -1046,6 +1055,9 @@
             setProgress(100, "单句完成", `${shot.shot_id} · ${payload.model_profile} / ${payload.resolved_lang} / ${payload.elapsed_sec}s`, "green");
           } catch (err) {
             setProgress(0, "单句失败", err.message, "danger");
+          } finally {
+            synthBtn.disabled = false;
+            synthBtn.textContent = prevLabel;
           }
         });
       });
@@ -1084,21 +1096,12 @@
           body: JSON.stringify({
             script_name: state.scriptName,
             title: state.script.title,
-            shots: state.script.shots.map((s) => ({
-              shot_id: s.shot_id,
-              character: s.character,
-              text: s.text,
-              emotion: s.emotion,
-              lang: s.lang || null,
-              pause_after: Number(s.pause_after ?? 0.35),
-              speed: s.speed || null,
-              visual_mode: s.visual_mode || "stage_2d",
-              background: s.background || null,
-              theater_bg: s.theater_bg || null,
-              stage: s.stage || null,
-              props: s.props || [],
-              sfx: s.sfx || [],
-            })),
+            shots: state.script.shots.map((s) => {
+              const copy = { ...s };
+              delete copy.audio_url;
+              if (copy.pause_after !== undefined) copy.pause_after = Number(copy.pause_after ?? 0.35);
+              return copy;
+            }),
           }),
         });
         const data = await res.json();

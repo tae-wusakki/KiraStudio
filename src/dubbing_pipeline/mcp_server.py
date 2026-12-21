@@ -93,6 +93,13 @@ TOOLS: list[dict[str, Any]] = [
 ]
 
 
+def _find_repo_root(pack_root: Path) -> Path:
+    for cand in (pack_root, *pack_root.parents):
+        if (cand / "configs" / "settings.yaml").is_file():
+            return cand
+    return Path.cwd().resolve()
+
+
 def _check_port(host: str, port: int, timeout: float = 0.4) -> bool:
     try:
         with socket.create_connection((host, port), timeout=timeout):
@@ -167,11 +174,14 @@ def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, A
 
     if name == "synth_line":
         pack_root, cfg = load_pack(args.get("pack_dir", "packs/demo_sample"))
-        os.environ.setdefault("KIRA_PACK_DIR", str(pack_root))
-        os.environ.setdefault("GPT_SOVITS_VOICE_REFS", str(cfg.resolve_voice_refs_path(pack_root)))
-        settings = load_settings("configs/settings.yaml") if Path("configs/settings.yaml").is_file() else load_settings(pack_root.parents[1] / "configs" / "settings.yaml")
+        voice_refs_path = cfg.resolve_voice_refs_path(pack_root)
+        repo_root = _find_repo_root(pack_root)
+        settings_path = Path("configs/settings.yaml")
+        if not settings_path.is_file():
+            settings_path = repo_root / "configs" / "settings.yaml"
+        settings = load_settings(settings_path)
         provider_name = str(args.get("provider", "mock"))
-        provider = create_tts_provider(provider_name, settings)
+        provider = create_tts_provider(provider_name, settings, voice_refs_path=voice_refs_path)
         text = str(args["text"])
         lang = detect_text_lang(text, explicit_lang=str(args.get("lang", "auto")))
         req = TTSRequest(
@@ -197,7 +207,8 @@ def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, A
 
     if name == "render_preview":
         pack_root, cfg = load_pack(args.get("pack_dir", "packs/demo_sample"))
-        repo_root = pack_root.parents[1] if len(pack_root.parents) >= 2 else Path.cwd()
+        voice_refs_path = cfg.resolve_voice_refs_path(pack_root)
+        repo_root = _find_repo_root(pack_root)
         settings_path = Path("configs/settings.yaml")
         if not settings_path.is_file():
             settings_path = repo_root / "configs" / "settings.yaml"
@@ -205,8 +216,18 @@ def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, A
         settings.pipeline.output_dir = str(args.get("output_dir", "output"))
         chars = load_characters(cfg.resolve_characters_path(pack_root))
         doc = load_script(args["script_path"])
-        provider = create_tts_provider(str(args.get("provider", "mock")), settings)
-        runner = PipelineRunner(settings=settings, characters=chars, provider=provider, base_dir=repo_root)
+        provider = create_tts_provider(
+            str(args.get("provider", "mock")),
+            settings,
+            voice_refs_path=voice_refs_path,
+        )
+        runner = PipelineRunner(
+            settings=settings,
+            characters=chars,
+            provider=provider,
+            base_dir=repo_root,
+            pack_dir=pack_root,
+        )
         summary = asyncio.run(runner.run_document(doc))
         return {
             "project_id": summary.project_id,
@@ -308,8 +329,18 @@ def main() -> None:
         raw = line.strip()
         if not raw:
             continue
-        req = json.loads(raw)
-        if "id" not in req:
+        try:
+            req = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            err_resp = {
+                "jsonrpc": "2.0",
+                "id": None,
+                "error": {"code": -32700, "message": f"Parse error: {exc}"},
+            }
+            sys.stdout.write(json.dumps(err_resp, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+            continue
+        if not isinstance(req, dict) or "id" not in req:
             continue
         resp = handle_rpc_request(req)
         sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")

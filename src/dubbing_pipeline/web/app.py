@@ -5,6 +5,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -13,11 +14,11 @@ from typing import Any
 import yaml
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from dubbing_pipeline.packs import load_pack
 from dubbing_pipeline.parser import ScriptDocument, load_characters, load_script, load_settings
-from dubbing_pipeline.pipeline.runner import PipelineRunner, RunSummary, create_tts_provider
+from dubbing_pipeline.pipeline.runner import PipelineRunner, ShotArtifact, create_tts_provider
 from dubbing_pipeline.providers import TTSRequest
 from dubbing_pipeline.providers.gpt_sovits import detect_text_lang
 from dubbing_pipeline.web.jobs import JobManager, parse_remotion_progress
@@ -41,11 +42,18 @@ class ShotEditPayload(BaseModel):
     pause_after: float = Field(default=0.35, ge=0.0, le=10.0)
     speed: float | None = Field(default=None, gt=0.25, le=2.5)
     visual_mode: str = Field(default="stage_2d")
+    image: str | None = None
+    last_image: str | None = None
+    motion_prompt: str | None = None
+    seed: int | None = None
+    use_upscale: bool = False
+    video_clip: str | None = None
     background: str | None = None
     theater_bg: str | None = None
     stage: dict[str, Any] | None = None
     props: list[dict[str, Any]] = Field(default_factory=list)
     sfx: list[dict[str, Any]] = Field(default_factory=list)
+    director: list[Any] = Field(default_factory=list)
 
 
 class ScriptSaveRequest(BaseModel):
@@ -84,11 +92,23 @@ def _load_voice_refs_safe(refs_path: Path) -> dict[str, Any]:
     return json.loads(refs_path.read_text(encoding="utf-8"))
 
 
+def _validate_safe_segment(value: str, field_name: str = "segment") -> str:
+    if (
+        not value
+        or value in {".", ".."}
+        or ".." in value
+        or "/" in value
+        or "\\" in value
+        or not _SAFE_SEGMENT_RE.match(value)
+    ):
+        raise HTTPException(status_code=400, detail=f"Invalid {field_name}")
+    return value
+
+
 def _resolve_script_path(pack_dir: Path, script_path: Path | None, script_name: str | None) -> Path:
     scripts_dir = (pack_dir / "scripts").resolve()
     if script_name:
-        if not _SAFE_SEGMENT_RE.match(script_name):
-            raise HTTPException(status_code=400, detail="Invalid script_name")
+        _validate_safe_segment(script_name, "script_name")
         candidate = (scripts_dir / script_name).resolve()
         if candidate.parent != scripts_dir or not candidate.is_file():
             raise HTTPException(status_code=404, detail=f"Script not found: {script_name}")
@@ -154,6 +174,25 @@ def create_app(
     app.state.preview_root = preview_root
     app.state.output_root = output_root
     app.state.jobs = jobs
+    app.state.provider_cache = {}
+    app.state.bg_tasks = set()
+    app.state.heavy_job_lock = asyncio.Lock()
+
+    def _spawn_bg(coro: Awaitable[None]) -> asyncio.Task[None]:
+        task = asyncio.create_task(coro)  # type: ignore[arg-type]
+        app.state.bg_tasks.add(task)
+        task.add_done_callback(app.state.bg_tasks.discard)
+        return task
+
+    def _get_provider(provider_name: str, settings: Any, voice_refs_path: Path) -> Any:
+        mtime_ns = voice_refs_path.stat().st_mtime_ns if voice_refs_path.is_file() else 0
+        key = (provider_name, str(voice_refs_path.resolve()), mtime_ns)
+        cached = app.state.provider_cache.get(key)
+        if cached is not None:
+            return cached
+        prov = create_tts_provider(provider_name, settings, voice_refs_path=voice_refs_path)
+        app.state.provider_cache[key] = prov
+        return prov
 
     @app.get("/", response_class=HTMLResponse)
     async def index() -> HTMLResponse:
@@ -251,14 +290,28 @@ def create_app(
                 s_dict.pop("props", None)
             if not s_dict.get("sfx"):
                 s_dict.pop("sfx", None)
+            if not s_dict.get("director"):
+                s_dict.pop("director", None)
+            if not s_dict.get("use_upscale"):
+                s_dict.pop("use_upscale", None)
             clean_shots.append(s_dict)
         new_data["shots"] = clean_shots
 
-        validated = ScriptDocument.model_validate(new_data)
-        target_script.write_text(
-            yaml.safe_dump(new_data, allow_unicode=True, sort_keys=False),
-            encoding="utf-8",
-        )
+        try:
+            validated = ScriptDocument.model_validate(new_data)
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        yaml_text = yaml.safe_dump(new_data, allow_unicode=True, sort_keys=False)
+        fd, tmp_name = tempfile.mkstemp(prefix=".save_", suffix=".yaml.tmp", dir=str(target_script.parent))
+        tmp_path = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(yaml_text)
+            os.replace(str(tmp_path), str(target_script))
+        except Exception:
+            tmp_path.unlink(missing_ok=True)
+            raise
         return {
             "status": "saved",
             "script_name": target_script.name,
@@ -267,15 +320,12 @@ def create_app(
 
     @app.post("/api/shots/{shot_id}/synth")
     async def synth_shot(shot_id: str, req: SynthLineRequest) -> dict[str, Any]:
-        if not _SAFE_SEGMENT_RE.match(shot_id) or not _SAFE_SEGMENT_RE.match(req.project_id):
-            raise HTTPException(status_code=400, detail="Invalid shot_id or project_id")
+        _validate_safe_segment(shot_id, "shot_id")
+        _validate_safe_segment(req.project_id, "project_id")
         if req.provider not in {"mock", "gpt_sovits"}:
             raise HTTPException(status_code=400, detail=f"Unsupported provider: {req.provider}")
 
-        os.environ.setdefault("KIRA_PACK_DIR", str(pack_root))
         voice_refs_path = pack_cfg.resolve_voice_refs_path(pack_root)
-        os.environ.setdefault("GPT_SOVITS_VOICE_REFS", str(voice_refs_path))
-
         voice_refs = _load_voice_refs_safe(voice_refs_path)
         char_ref = (voice_refs.get("characters") or {}).get(req.character) or {}
         model_profile = str(char_ref.get("model_profile") or ("mock" if req.provider == "mock" else "default"))
@@ -286,7 +336,7 @@ def create_app(
         )
 
         settings = load_settings(resolved_settings_path)
-        provider = create_tts_provider(req.provider, settings)
+        provider = _get_provider(req.provider, settings, voice_refs_path)
         tts_req = TTSRequest(
             shot_id=shot_id,
             character=req.character,
@@ -306,8 +356,12 @@ def create_app(
         elapsed = round(time.perf_counter() - t0, 3)
 
         out_dir = (preview_root / req.project_id).resolve()
+        if preview_root not in out_dir.parents:
+            raise HTTPException(status_code=400, detail="Invalid project_id path")
         out_dir.mkdir(parents=True, exist_ok=True)
-        out_wav = out_dir / f"{shot_id}.wav"
+        out_wav = (out_dir / f"{shot_id}.wav").resolve()
+        if preview_root not in out_wav.parents:
+            raise HTTPException(status_code=400, detail="Invalid output audio path")
         out_wav.write_bytes(res.audio_bytes)
 
         return {
@@ -323,8 +377,8 @@ def create_app(
 
     @app.get("/api/audio/{project_id}/{filename}")
     async def get_audio(project_id: str, filename: str) -> FileResponse:
-        if not _SAFE_SEGMENT_RE.match(project_id) or not _SAFE_SEGMENT_RE.match(filename):
-            raise HTTPException(status_code=400, detail="Invalid audio path")
+        _validate_safe_segment(project_id, "project_id")
+        _validate_safe_segment(filename, "filename")
         target = (preview_root / project_id / filename).resolve()
         if preview_root not in target.parents or not target.is_file():
             raise HTTPException(status_code=404, detail="Audio file not found")
@@ -332,8 +386,8 @@ def create_app(
 
     @app.get("/api/video/{project_id}/{filename}")
     async def get_video(project_id: str, filename: str) -> FileResponse:
-        if not _SAFE_SEGMENT_RE.match(project_id) or not _SAFE_SEGMENT_RE.match(filename):
-            raise HTTPException(status_code=400, detail="Invalid video path")
+        _validate_safe_segment(project_id, "project_id")
+        _validate_safe_segment(filename, "filename")
         target = (output_root / project_id / filename).resolve()
         if output_root not in target.parents or not target.is_file():
             raise HTTPException(status_code=404, detail="Video file not found")
@@ -344,19 +398,19 @@ def create_app(
         if req.provider not in {"mock", "gpt_sovits"}:
             raise HTTPException(status_code=400, detail=f"Unsupported provider: {req.provider}")
         target_script = _resolve_script_path(pack_root, default_script_path, req.script_name)
-        os.environ.setdefault("KIRA_PACK_DIR", str(pack_root))
-        os.environ.setdefault("GPT_SOVITS_VOICE_REFS", str(pack_cfg.resolve_voice_refs_path(pack_root)))
+        voice_refs_path = pack_cfg.resolve_voice_refs_path(pack_root)
         try:
             settings = load_settings(resolved_settings_path)
             settings.pipeline.output_dir = str(output_root)
             chars_cfg = load_characters(pack_cfg.resolve_characters_path(pack_root))
             doc = load_script(target_script)
-            provider = create_tts_provider(req.provider, settings)
+            provider = _get_provider(req.provider, settings, voice_refs_path)
             runner = PipelineRunner(
                 settings=settings,
                 characters=chars_cfg,
                 provider=provider,
                 base_dir=repo_root,
+                pack_dir=pack_root,
             )
             summary = await runner.run_document(doc)
         except Exception as exc:
@@ -383,255 +437,217 @@ def create_app(
         async def _worker() -> None:
             try:
                 jobs.update_job(job.job_id, status="running", progress=0.0, stage="合成音频", detail=f"0/{len(doc.shots)} 句")
-                os.environ.setdefault("KIRA_PACK_DIR", str(pack_root))
                 voice_refs_path = pack_cfg.resolve_voice_refs_path(pack_root)
-                os.environ.setdefault("GPT_SOVITS_VOICE_REFS", str(voice_refs_path))
                 voice_refs = _load_voice_refs_safe(voice_refs_path)
                 char_refs = voice_refs.get("characters") or {}
 
                 settings = load_settings(resolved_settings_path)
                 settings.pipeline.output_dir = str(output_root)
                 chars_cfg = load_characters(pack_cfg.resolve_characters_path(pack_root))
-                provider = create_tts_provider(req.provider, settings)
+                provider = _get_provider(req.provider, settings, voice_refs_path)
                 runner = PipelineRunner(
                     settings=settings,
                     characters=chars_cfg,
                     provider=provider,
                     base_dir=repo_root,
+                    pack_dir=pack_root,
                 )
 
-                total = len(doc.shots)
-                artifacts = []
-                for idx in range(total):
-                    shot = doc.shots[idx]
-                    c_ref = char_refs.get(shot.character) or {}
+                def _on_shot_done(done: int, total: int, art: ShotArtifact) -> None:
+                    c_ref = char_refs.get(art.character) or {}
                     prof = str(c_ref.get("model_profile") or req.provider)
-                    _, art = await runner._process_shot(idx, doc)
-                    artifacts.append(art)
-                    done = idx + 1
                     pct = round((done / max(1, total)) * 100.0, 1)
                     tag = "CACHE" if art.cached else "GEN"
                     detail = f"{done}/{total} 句 · {art.shot_id} {art.character} ({prof})"
                     jobs.append_log(job.job_id, f"[{tag}] {detail} -> {art.duration_sec:.2f}s")
                     jobs.update_job(job.job_id, progress=pct, stage="合成音频", detail=detail)
 
-                # Timeline calculation (supports overlap & dead_air)
-                cursor = 0.0
-                prev_dur = 0.0
-                for idx, art in enumerate(artifacts):
-                    ov = 0.0
-                    da = 0.0
-                    for cue in art.director:
-                        if cue.type == "overlap" and idx > 0:
-                            ov = max(ov, min(cue.sec if cue.sec > 0 else 0.25, prev_dur * 0.6))
-                        elif cue.type == "dead_air":
-                            da += cue.sec if cue.sec > 0 else 0.8
-                    start_s = max(0.0, cursor - ov)
-                    end_s = start_s + art.duration_sec
-                    art.overlap_sec = round(ov, 3)
-                    art.dead_air_sec = round(da, 3)
-                    art.timeline_start_sec = round(start_s, 3)
-                    art.timeline_end_sec = round(end_s, 3)
-                    cursor = end_s + art.pause_after + da
-                    prev_dur = art.duration_sec
-
-                cached_count = sum(1 for a in artifacts if a.cached)
-                generated_count = len(artifacts) - cached_count
-                total_audio_sec = round(sum(a.duration_sec for a in artifacts), 3)
-                proj_out = output_root / doc.project_id
-                proj_out.mkdir(parents=True, exist_ok=True)
-                manifest_path = proj_out / "manifest.json"
-                aspect_ratio = "16:9" if doc.template == "galgame_16x9" else doc.aspect_ratio
-
-                summary = RunSummary(
-                    project_id=doc.project_id,
-                    title=doc.title,
-                    provider=provider.name,
-                    aspect_ratio=aspect_ratio,
-                    template=doc.template,
-                    bgm=doc.bgm,
-                    default_bg=doc.default_bg,
-                    total_shots=len(artifacts),
-                    generated=generated_count,
-                    cached=cached_count,
-                    total_audio_sec=total_audio_sec,
-                    pending_visual_count=0,
-                    manifest_path=str(manifest_path),
-                    shots=artifacts,
-                )
-                payload = summary.model_dump(mode="json")
-                payload["pending_visual_jobs"] = []
-                manifest_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-
+                summary = await runner.run_document(doc, on_shot_done=_on_shot_done)
                 jobs.update_job(
                     job.job_id,
                     status="succeeded",
                     progress=100.0,
                     stage="已完成",
-                    detail=f"{total}/{total} 句 · 总长 {total_audio_sec:.2f}s",
+                    detail=f"{summary.total_shots}/{summary.total_shots} 句 · 总长 {summary.total_audio_sec:.2f}s",
                     result={
-                        "project_id": doc.project_id,
-                        "total_shots": total,
-                        "generated": generated_count,
-                        "cached": cached_count,
-                        "total_audio_sec": total_audio_sec,
-                        "manifest_path": manifest_path.name,
+                        "project_id": summary.project_id,
+                        "total_shots": summary.total_shots,
+                        "generated": summary.generated,
+                        "cached": summary.cached,
+                        "total_audio_sec": round(summary.total_audio_sec, 3),
+                        "manifest_path": Path(summary.manifest_path).name,
                     },
                 )
             except Exception as exc:
                 jobs.append_log(job.job_id, f"ERROR: {exc}")
                 jobs.update_job(job.job_id, status="failed", stage="合成失败", detail=str(exc), error=str(exc))
 
-        asyncio.create_task(_worker())
+        _spawn_bg(_worker())
         return {"job_id": job.job_id, "status": job.status}
 
     @app.post("/api/render/preview")
     async def render_preview(req: RenderPreviewRequest) -> dict[str, Any]:
+        if app.state.heavy_job_lock.locked():
+            raise HTTPException(status_code=409, detail="已有渲染或导出任务正在运行，请稍候再试")
         target_script = _resolve_script_path(pack_root, default_script_path, req.script_name)
         doc = load_script(target_script)
         job = jobs.create_job("render_preview", stage="校验渲染条件", detail=doc.project_id)
 
         async def _worker() -> None:
-            try:
-                jobs.update_job(job.job_id, status="running", progress=5.0, stage="校验渲染条件", detail=doc.project_id)
-                manifest_file = output_root / doc.project_id / "manifest.json"
-                if not manifest_file.is_file():
-                    msg = "请先点击「一键运行全集」生成 manifest.json 后再渲染预览视频"
-                    jobs.append_log(job.job_id, msg)
-                    jobs.update_job(job.job_id, status="failed", stage="缺少 manifest", detail=msg, error=msg)
-                    return
+            async with app.state.heavy_job_lock:
+                try:
+                    jobs.update_job(job.job_id, status="running", progress=5.0, stage="校验渲染条件", detail=doc.project_id)
+                    manifest_file = output_root / doc.project_id / "manifest.json"
+                    if not manifest_file.is_file():
+                        msg = "请先点击「一键运行全集」生成 manifest.json 后再渲染预览视频"
+                        jobs.append_log(job.job_id, msg)
+                        jobs.update_job(job.job_id, status="failed", stage="缺少 manifest", detail=msg, error=msg)
+                        return
 
-                stage_dir = repo_root / "stage-renderer"
-                node_modules = stage_dir / "node_modules"
-                if command_runner is None and not node_modules.is_dir():
-                    msg = "未检测到 stage-renderer/node_modules，请先在该目录执行 npm install"
-                    jobs.append_log(job.job_id, msg)
-                    jobs.update_job(job.job_id, status="failed", stage="缺少 Remotion 依赖", detail=msg, error=msg)
-                    return
+                    stage_dir = repo_root / "stage-renderer"
+                    node_modules = stage_dir / "node_modules"
+                    if command_runner is None and not node_modules.is_dir():
+                        msg = "未检测到 stage-renderer/node_modules，请先在该目录执行 npm install"
+                        jobs.append_log(job.job_id, msg)
+                        jobs.update_job(job.job_id, status="failed", stage="缺少 Remotion 依赖", detail=msg, error=msg)
+                        return
 
-                out_mp4 = output_root / doc.project_id / f"{doc.project_id}_preview.mp4"
-                out_mp4.parent.mkdir(parents=True, exist_ok=True)
-                render_script = stage_dir / "scripts" / "render_manifest.mjs"
-                cmd = ["node", str(render_script), str(manifest_file), str(out_mp4)]
-                jobs.update_job(job.job_id, progress=10.0, stage="准备素材", detail="启动 Remotion 渲染器")
-                jobs.append_log(job.job_id, f"$ {' '.join(cmd)}")
+                    out_mp4 = output_root / doc.project_id / f"{doc.project_id}_preview.mp4"
+                    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+                    render_script = stage_dir / "scripts" / "render_manifest.mjs"
+                    cmd = ["node", str(render_script), "--manifest", str(manifest_file), "--out", str(out_mp4)]
+                    jobs.update_job(job.job_id, progress=10.0, stage="准备素材", detail="启动 Remotion 渲染器")
+                    jobs.append_log(job.job_id, f"$ {' '.join(cmd)}")
 
-                def on_line(line: str) -> None:
-                    jobs.append_log(job.job_id, line)
-                    pct, stg, det = parse_remotion_progress(line)
-                    if pct is not None:
-                        jobs.update_job(job.job_id, progress=pct, stage=stg, detail=det)
+                    def on_line(line: str) -> None:
+                        jobs.append_log(job.job_id, line)
+                        pct, stg, det = parse_remotion_progress(line)
+                        if pct is not None:
+                            jobs.update_job(job.job_id, progress=pct, stage=stg, detail=det)
 
-                rc = await runner_exec(cmd, stage_dir, on_line)
-                if rc != 0:
-                    msg = f"Remotion 渲染失败 (exit={rc})"
-                    jobs.update_job(job.job_id, status="failed", stage="渲染失败", detail=msg, error=msg)
-                    return
+                    rc = await runner_exec(cmd, stage_dir, on_line)
+                    if rc != 0:
+                        msg = f"Remotion 渲染失败 (exit={rc})"
+                        jobs.update_job(job.job_id, status="failed", stage="渲染失败", detail=msg, error=msg)
+                        return
 
-                video_url = f"/api/video/{doc.project_id}/{out_mp4.name}" if out_mp4.is_file() else None
-                jobs.update_job(
-                    job.job_id,
-                    status="succeeded",
-                    progress=100.0,
-                    stage="预览渲染完成",
-                    detail=out_mp4.name,
-                    result={"output_mp4": str(out_mp4), "video_url": video_url},
-                )
-            except Exception as exc:
-                jobs.append_log(job.job_id, f"ERROR: {exc}")
-                jobs.update_job(job.job_id, status="failed", stage="渲染异常", detail=str(exc), error=str(exc))
+                    video_url = f"/api/video/{doc.project_id}/{out_mp4.name}" if out_mp4.is_file() else None
+                    jobs.update_job(
+                        job.job_id,
+                        status="succeeded",
+                        progress=100.0,
+                        stage="预览渲染完成",
+                        detail=out_mp4.name,
+                        result={"output_mp4": str(out_mp4), "video_url": video_url},
+                    )
+                except Exception as exc:
+                    jobs.append_log(job.job_id, f"ERROR: {exc}")
+                    jobs.update_job(job.job_id, status="failed", stage="渲染异常", detail=str(exc), error=str(exc))
 
-        asyncio.create_task(_worker())
+        _spawn_bg(_worker())
         return {"job_id": job.job_id, "status": job.status}
 
     @app.post("/api/export/resolve")
     async def export_resolve(req: ExportResolveRequest) -> dict[str, Any]:
+        if app.state.heavy_job_lock.locked():
+            raise HTTPException(status_code=409, detail="已有渲染或导出任务正在运行，请稍候再试")
         target_script = _resolve_script_path(pack_root, default_script_path, req.script_name)
         doc = load_script(target_script)
         job = jobs.create_job("export_resolve", stage="校验 manifest", detail=doc.project_id)
 
         async def _worker() -> None:
-            try:
-                jobs.update_job(job.job_id, status="running", progress=20.0, stage="校验 manifest", detail=doc.project_id)
-                manifest_file = output_root / doc.project_id / "manifest.json"
-                if not manifest_file.is_file():
-                    msg = "请先点击「一键运行全集」生成 manifest.json 后再导出达芬奇工程包"
-                    jobs.append_log(job.job_id, msg)
-                    jobs.update_job(job.job_id, status="failed", stage="缺少 manifest", detail=msg, error=msg)
-                    return
-
-                bundle_dir = output_root / doc.project_id / "edit_bundle"
-                stage_dir = repo_root / "stage-renderer"
-                export_script = stage_dir / "scripts" / "export_edit_bundle.py"
-                import_script = stage_dir / "scripts" / "import_to_resolve.py"
-
-                jobs.update_job(job.job_id, progress=50.0, stage="导出 edit_bundle", detail=f"{doc.project_id}/edit_bundle")
-                exp_cmd = [sys.executable, str(export_script), "--manifest", str(manifest_file)]
-                jobs.append_log(job.job_id, f"$ {' '.join(exp_cmd)}")
-                exp_lines: list[str] = []
-
-                def on_exp_line(line: str) -> None:
-                    exp_lines.append(line)
-                    jobs.append_log(job.job_id, line)
-
-                rc = await runner_exec(exp_cmd, repo_root, on_exp_line)
-                if rc != 0:
-                    msg = f"export_edit_bundle 失败 (exit={rc})"
-                    jobs.update_job(job.job_id, status="failed", stage="导出失败", detail=msg, error=msg)
-                    return
-
-                if not req.auto_import:
-                    jobs.update_job(
-                        job.job_id,
-                        status="succeeded",
-                        progress=100.0,
-                        stage="edit_bundle 导出完成",
-                        detail=str(bundle_dir.name),
-                        result={"bundle_dir": str(bundle_dir), "resolve_imported": False},
-                    )
-                    return
-
-                jobs.update_job(job.job_id, progress=75.0, stage="连接 DaVinci Resolve", detail="尝试导入多轨时间线")
-                imp_cmd = [sys.executable, str(import_script), "--bundle", str(bundle_dir)]
-                jobs.append_log(job.job_id, f"$ {' '.join(imp_cmd)}")
-                imp_lines: list[str] = []
-
-                def on_imp_line(line: str) -> None:
-                    imp_lines.append(line)
-                    jobs.append_log(job.job_id, line)
-
-                rc_imp = await runner_exec(imp_cmd, repo_root, on_imp_line)
-                joined = "\n".join(imp_lines).lower()
-                if rc_imp != 0:
-                    if any(k in joined for k in ("not running", "未启动", "cannot connect", "resolve not found")):
-                        msg = "edit_bundle 已生成，请打开 DaVinci Resolve 后再次点击一键导入"
+            async with app.state.heavy_job_lock:
+                try:
+                    jobs.update_job(job.job_id, status="running", progress=20.0, stage="校验 manifest", detail=doc.project_id)
+                    manifest_file = output_root / doc.project_id / "manifest.json"
+                    if not manifest_file.is_file():
+                        msg = "请先点击「一键运行全集」生成 manifest.json 后再导出达芬奇工程包"
                         jobs.append_log(job.job_id, msg)
+                        jobs.update_job(job.job_id, status="failed", stage="缺少 manifest", detail=msg, error=msg)
+                        return
+
+                    bundle_dir = output_root / doc.project_id / "edit_bundle"
+                    stage_dir = repo_root / "stage-renderer"
+                    export_script = stage_dir / "scripts" / "export_edit_bundle.py"
+                    import_script = stage_dir / "scripts" / "import_to_resolve.py"
+
+                    jobs.update_job(job.job_id, progress=50.0, stage="导出 edit_bundle", detail=f"{doc.project_id}/edit_bundle")
+                    exp_cmd = [sys.executable, str(export_script), "--manifest", str(manifest_file)]
+                    jobs.append_log(job.job_id, f"$ {' '.join(exp_cmd)}")
+                    exp_lines: list[str] = []
+
+                    def on_exp_line(line: str) -> None:
+                        exp_lines.append(line)
+                        jobs.append_log(job.job_id, line)
+
+                    rc = await runner_exec(exp_cmd, repo_root, on_exp_line)
+                    if rc != 0:
+                        msg = f"export_edit_bundle 失败 (exit={rc})"
+                        jobs.update_job(job.job_id, status="failed", stage="导出失败", detail=msg, error=msg)
+                        return
+
+                    if not req.auto_import:
                         jobs.update_job(
                             job.job_id,
                             status="succeeded",
                             progress=100.0,
-                            stage="等待打开 DaVinci Resolve",
-                            detail=msg,
+                            stage="edit_bundle 导出完成",
+                            detail=str(bundle_dir.name),
                             result={"bundle_dir": str(bundle_dir), "resolve_imported": False},
                         )
                         return
-                    msg = f"import_to_resolve 失败 (exit={rc_imp})"
-                    jobs.update_job(job.job_id, status="failed", stage="导入失败", detail=msg, error=msg)
-                    return
 
-                jobs.update_job(
-                    job.job_id,
-                    status="succeeded",
-                    progress=100.0,
-                    stage="多轨铺轨与缩放校准",
-                    detail="已导入 DaVinci Resolve 时间线",
-                    result={"bundle_dir": str(bundle_dir), "resolve_imported": True},
-                )
-            except Exception as exc:
-                jobs.append_log(job.job_id, f"ERROR: {exc}")
-                jobs.update_job(job.job_id, status="failed", stage="导出异常", detail=str(exc), error=str(exc))
+                    jobs.update_job(job.job_id, progress=75.0, stage="连接 DaVinci Resolve", detail="尝试导入多轨时间线")
+                    imp_cmd = [sys.executable, str(import_script), "--bundle", str(bundle_dir)]
+                    jobs.append_log(job.job_id, f"$ {' '.join(imp_cmd)}")
+                    imp_lines: list[str] = []
 
-        asyncio.create_task(_worker())
+                    def on_imp_line(line: str) -> None:
+                        imp_lines.append(line)
+                        jobs.append_log(job.job_id, line)
+
+                    rc_imp = await runner_exec(imp_cmd, repo_root, on_imp_line)
+                    joined = "\n".join(imp_lines).lower()
+                    if rc_imp != 0:
+                        if any(
+                            k in joined
+                            for k in (
+                                "not running",
+                                "未启动",
+                                "cannot connect",
+                                "resolve not found",
+                                "unavailable",
+                                "blocked",
+                            )
+                        ):
+                            msg = "edit_bundle 已生成，请打开 DaVinci Resolve 后再次点击一键导入"
+                            jobs.append_log(job.job_id, msg)
+                            jobs.update_job(
+                                job.job_id,
+                                status="succeeded",
+                                progress=100.0,
+                                stage="等待打开 DaVinci Resolve",
+                                detail=msg,
+                                result={"bundle_dir": str(bundle_dir), "resolve_imported": False},
+                            )
+                            return
+                        msg = f"import_to_resolve 失败 (exit={rc_imp})"
+                        jobs.update_job(job.job_id, status="failed", stage="导入失败", detail=msg, error=msg)
+                        return
+
+                    jobs.update_job(
+                        job.job_id,
+                        status="succeeded",
+                        progress=100.0,
+                        stage="多轨铺轨与缩放校准",
+                        detail="已导入 DaVinci Resolve 时间线",
+                        result={"bundle_dir": str(bundle_dir), "resolve_imported": True},
+                    )
+                except Exception as exc:
+                    jobs.append_log(job.job_id, f"ERROR: {exc}")
+                    jobs.update_job(job.job_id, status="failed", stage="导出异常", detail=str(exc), error=str(exc))
+
+        _spawn_bg(_worker())
         return {"job_id": job.job_id, "status": job.status}
 
     return app

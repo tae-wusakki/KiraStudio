@@ -59,7 +59,7 @@ def connect_resolve(auto_launch: bool = True, wait_sec: int = 60):
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--bundle", type=Path, default=DEFAULT_BUNDLE)
-    parser.add_argument("--project-name", type=str, default="BangDreamFanPipeline")
+    parser.add_argument("--project-name", type=str, default="KiraStudioPipeline")
     parser.add_argument("--no-launch", action="store_true")
     parser.add_argument("--export-stills", type=Path, default=None)
     args = parser.parse_args()

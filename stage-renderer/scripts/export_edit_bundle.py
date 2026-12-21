@@ -205,14 +205,28 @@ def main() -> None:
     prop_clips_dir = bundle_dir / "03_props_and_stamps" / "clips"
     prop_clips_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. Backgrounds
-    bg_src = PUBLIC_DIR / (m.get("default_bg") or "assets/bg/bg_studio.png")
-    with Image.open(bg_src) as bg_im:
-        bg_rgb = bg_im.convert("RGB")
-        sc = max(W / bg_rgb.width, SPLIT_Y / bg_rgb.height)
-        nw, nh = int(round(bg_rgb.width * sc)), int(round(bg_rgb.height * sc))
-        rs = bg_rgb.resize((nw, nh), Image.Resampling.LANCZOS)
-        top_bg = rs.crop(((nw - W) // 2, (nh - SPLIT_Y) // 2, (nw + W) // 2, (nh + SPLIT_Y) // 2))
+    # 1. Backgrounds (prefer KIRA_PACK_DIR, fallback PUBLIC_DIR, then solid canvas)
+    rel_bg = m.get("default_bg") or "assets/bg/bg_studio.png"
+    bg_src: Path | None = None
+    search_roots = []
+    env_pack_dir = os.environ.get("KIRA_PACK_DIR")
+    if env_pack_dir:
+        search_roots.append(Path(env_pack_dir).resolve())
+    search_roots.append(PUBLIC_DIR.resolve())
+    for root in search_roots:
+        cand = (root / rel_bg).resolve()
+        if (cand == root or root in cand.parents) and cand.is_file():
+            bg_src = cand
+            break
+    if bg_src is not None:
+        with Image.open(bg_src) as bg_im:
+            bg_rgb = bg_im.convert("RGB")
+            sc = max(W / bg_rgb.width, SPLIT_Y / bg_rgb.height)
+            nw, nh = int(round(bg_rgb.width * sc)), int(round(bg_rgb.height * sc))
+            rs = bg_rgb.resize((nw, nh), Image.Resampling.LANCZOS)
+            top_bg = rs.crop(((nw - W) // 2, (nh - SPLIT_Y) // 2, (nw + W) // 2, (nh + SPLIT_Y) // 2))
+    else:
+        top_bg = Image.new("RGB", (W, SPLIT_Y), (242, 238, 232))
     top_bg.save(bundle_dir / "01_background" / "top_circle_lounge_1080x980.png")
 
     for mode in ("notebook", "chuni_purple", "warm_sun", "street_alley", "sunny_street", "studio_corridor"):

@@ -98,7 +98,7 @@ def build_fcpxml(manifest_path: Path, out_path: Path | None = None) -> Path:
         reg_asset(p["file"], f"{p['shot_id']}_{p['id']}", True, False, total_frames)
 
     lib = ET.SubElement(fcpxml, "library")
-    ev = ET.SubElement(lib, "event", name="BangDreamFanPipeline")
+    ev = ET.SubElement(lib, "event", name="KiraStudioPipeline")
     proj = ET.SubElement(ev, "project", name=project_id)
     seq = ET.SubElement(proj, "sequence", format="r1", duration=f_time(total_frames), tcStart="0s", tcFormat="NDF")
     spine = ET.SubElement(seq, "spine")

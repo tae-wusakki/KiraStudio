@@ -81,15 +81,31 @@ class JobRecord:
 class JobManager:
     """线程安全的轻量内存任务表，供 Web 控制台轮询真实进度与增量日志。"""
 
-    def __init__(self) -> None:
+    def __init__(self, max_jobs: int = 200) -> None:
         self._lock = threading.Lock()
         self._jobs: dict[str, JobRecord] = {}
+        self._max_jobs = max(1, int(max_jobs))
+
+    def _evict_if_needed(self) -> None:
+        if len(self._jobs) <= self._max_jobs:
+            return
+        completed = [
+            (rec.updated_at, jid)
+            for jid, rec in self._jobs.items()
+            if rec.status in {"succeeded", "failed"}
+        ]
+        completed.sort()
+        for _, jid in completed:
+            if len(self._jobs) <= self._max_jobs:
+                break
+            self._jobs.pop(jid, None)
 
     def create_job(self, kind: str, stage: str = "排队中", detail: str = "") -> JobRecord:
         job_id = uuid.uuid4().hex[:12]
         rec = JobRecord(job_id=job_id, kind=kind, stage=stage, detail=detail)
         with self._lock:
             self._jobs[job_id] = rec
+            self._evict_if_needed()
         return rec
 
     def update_job(

@@ -7,7 +7,8 @@ import { chromium } from "playwright-core";
 const PROJECT_ROOT = path.resolve(import.meta.dirname, "..");
 const REPO_ROOT = path.resolve(PROJECT_ROOT, "..");
 const MODELS_ROOT = process.env.KIRA_LIVE2D_DIR || path.join(REPO_ROOT, "assets", "live2d");
-const CHROME_EXE = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
+const RESOLVED_MODELS_ROOT = path.resolve(MODELS_ROOT);
+const CHROME_EXE = process.env.KIRA_CHROME_EXE || "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
 
 const args = process.argv.slice(2);
 function getArg(name, fallback = null) {
@@ -33,32 +34,51 @@ const CLIP_FPS = 30;
 const DT_MS = 1000 / CLIP_FPS;
 const OUTLINE_PX = 8;
 
-const EMOTION_EXP_MAP = {
-  yukina: {
-    neutral: "yukina_default",
-    happy: "smile01",
-    surprised: "yukina_surprised",
-    frustrated: "angry01",
-    shy: "yukina_worry",
-    sigh: "sad01",
-  },
-  lisa: {
-    neutral: "lisa_smile01",
-    happy: "lisa_smile01",
-    surprised: "lisa_surprised",
-    frustrated: "angry01",
-    shy: "lisa_worry",
-    sigh: "sad01",
-  },
-  ako: {
-    neutral: "ako_default",
-    happy: "ako_smile02",
-    surprised: "ako_surprised",
-    frustrated: "angry01",
-    shy: "ako_worry",
-    sigh: "ako_sad",
-  },
+// Default abstract emotion -> fallback expression name (overridden by <char>/meta.json or raw expression passthrough)
+const DEFAULT_EMOTION_FALLBACKS = {
+  neutral: "default",
+  happy: "smile01",
+  surprised: "surprised",
+  frustrated: "angry01",
+  shy: "worry",
+  sigh: "sad01",
 };
+
+function resolveExpressionName(charMetaEntry, rawEmotion) {
+  if (!rawEmotion) return null;
+  const exps = Array.isArray(charMetaEntry?.expressions) ? charMetaEntry.expressions : [];
+  const expNames = new Set(exps.map((e) => (typeof e === "string" ? e : e?.name)).filter(Boolean));
+  if (expNames.has(rawEmotion)) return rawEmotion;
+  const customMap = charMetaEntry?.emotion_exp_map || {};
+  if (customMap[rawEmotion]) return customMap[rawEmotion];
+  const fb = DEFAULT_EMOTION_FALLBACKS[rawEmotion];
+  if (fb && expNames.has(fb)) return fb;
+  if (expNames.size > 0) {
+    const partial = [...expNames].find((n) => n.toLowerCase().includes(String(rawEmotion).toLowerCase()));
+    if (partial) return partial;
+  }
+  return fb || rawEmotion;
+}
+
+function loadCharacterMeta(charKey) {
+  const metaPath = path.join(RESOLVED_MODELS_ROOT, charKey, "meta.json");
+  let meta = {};
+  if (fs.existsSync(metaPath)) {
+    meta = JSON.parse(fs.readFileSync(metaPath, "utf-8"));
+  }
+  const modelJsonPath = path.join(RESOLVED_MODELS_ROOT, charKey, "model.json");
+  if (!Array.isArray(meta.expressions) && fs.existsSync(modelJsonPath)) {
+    try {
+      const mj = JSON.parse(fs.readFileSync(modelJsonPath, "utf-8"));
+      if (Array.isArray(mj.expressions)) {
+        meta.expressions = mj.expressions.map((e) => e?.name).filter(Boolean);
+      }
+    } catch (_err) {
+      // ignore malformed optional model.json expression list
+    }
+  }
+  return meta;
+}
 
 const MIME_MAP = {
   ".html": "text/html; charset=utf-8",
@@ -97,6 +117,7 @@ const BAKER_HTML = `<!doctype html>
 
     window.__models = {};
     window.__charIdleGroup = {};
+    window.__charMouthGuard = {};
     window.__frameOverride = {};
     window.__lastApplied = {};
     window.__activeChar = null;
@@ -147,7 +168,7 @@ const BAKER_HTML = `<!doctype html>
       }
     }
 
-    window.__ensureCharacter = async function(charKey, modelUrl, idleGroup) {
+    window.__ensureCharacter = async function(charKey, modelUrl, idleGroup, neutralMouthGuard) {
       const app = window.__app;
       const isSwitch = window.__activeChar !== charKey;
       if (isSwitch && window.__activeChar && window.__models[window.__activeChar]) {
@@ -203,19 +224,22 @@ const BAKER_HTML = `<!doctype html>
               core.setParamFloat("PARAM_BREATH", ov.breath);
             }
 
-            // Friendly mouth form guard for neutral/idle states so Lisa & others never look upset
-            if (ov.emotion === "neutral") {
-              if (charKey === "lisa") {
-                core.setParamFloat("PARAM_MOUTH_FORM_01", 1.0);
-                const mf2 = core.getParamFloat("PARAM_MOUTH_FORM_02");
-                if (!Number.isFinite(mf2) || mf2 < 0.72) core.setParamFloat("PARAM_MOUTH_FORM_02", 0.72);
-              } else if (charKey === "ako") {
-                core.setParamFloat("PARAM_MOUTH_FORM_01", 1.0);
-                const mf2 = core.getParamFloat("PARAM_MOUTH_FORM_02");
-                if (!Number.isFinite(mf2) || mf2 < 0.35) core.setParamFloat("PARAM_MOUTH_FORM_02", 0.35);
-              } else if (charKey === "yukina") {
+            // Optional data-driven neutral mouth form guard loaded from <char>/meta.json
+            const mouthGuard = window.__charMouthGuard[charKey];
+            if (ov.emotion === "neutral" && mouthGuard && typeof mouthGuard === "object") {
+              if (Number.isFinite(mouthGuard.form1)) {
+                core.setParamFloat("PARAM_MOUTH_FORM_01", mouthGuard.form1);
+              } else if (Number.isFinite(mouthGuard.min_form1)) {
                 const mf1 = core.getParamFloat("PARAM_MOUTH_FORM_01");
-                if (!Number.isFinite(mf1) || mf1 < -0.15) core.setParamFloat("PARAM_MOUTH_FORM_01", -0.15);
+                if (!Number.isFinite(mf1) || mf1 < mouthGuard.min_form1) {
+                  core.setParamFloat("PARAM_MOUTH_FORM_01", mouthGuard.min_form1);
+                }
+              }
+              if (Number.isFinite(mouthGuard.min_form2)) {
+                const mf2 = core.getParamFloat("PARAM_MOUTH_FORM_02");
+                if (!Number.isFinite(mf2) || mf2 < mouthGuard.min_form2) {
+                  core.setParamFloat("PARAM_MOUTH_FORM_02", mouthGuard.min_form2);
+                }
               }
             }
 
@@ -234,6 +258,7 @@ const BAKER_HTML = `<!doctype html>
         app.stage.addChild(model);
         window.__models[charKey] = model;
         window.__charIdleGroup[charKey] = idleGroup || "idle01";
+        window.__charMouthGuard[charKey] = neutralMouthGuard || null;
       }
       const model = window.__models[charKey];
       model.visible = true;
@@ -469,7 +494,14 @@ function startServer() {
     "/vendor/cubism2.min.js": path.join(PROJECT_ROOT, "node_modules", "pixi-live2d-display", "dist", "cubism2.min.js"),
   };
   const server = http.createServer((req, res) => {
-    const reqPath = decodeURIComponent((req.url || "/").split("?")[0]);
+    let reqPath;
+    try {
+      reqPath = decodeURIComponent((req.url || "/").split("?")[0]);
+    } catch (_err) {
+      res.writeHead(400);
+      res.end("Bad Request");
+      return;
+    }
     if (reqPath === "/baker.html") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(BAKER_HTML);
@@ -481,8 +513,8 @@ function startServer() {
       return;
     }
     if (reqPath.startsWith("/models/")) {
-      const target = path.resolve(MODELS_ROOT, reqPath.slice("/models/".length));
-      if (!target.startsWith(MODELS_ROOT) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+      const target = path.resolve(RESOLVED_MODELS_ROOT, reqPath.slice("/models/".length));
+      if (!target.startsWith(RESOLVED_MODELS_ROOT + path.sep) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
         res.writeHead(404);
         res.end("Not found");
         return;
@@ -592,18 +624,28 @@ async function main() {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   fs.mkdirSync(webmOutDir, { recursive: true });
 
+  const charKeys = new Set();
+  for (const shot of manifest.shots || []) {
+    for (const side of ["left", "right"]) {
+      const ck = shot?.stage?.[side]?.character;
+      if (ck) charKeys.add(ck);
+    }
+  }
   const charMeta = {};
-  for (const ck of ["yukina", "lisa", "ako"]) {
-    charMeta[ck] = JSON.parse(fs.readFileSync(path.join(MODELS_ROOT, ck, "meta.json"), "utf-8"));
+  for (const ck of charKeys) {
+    charMeta[ck] = loadCharacterMeta(ck);
   }
 
   const { server, port } = await startServer();
   const baseUrl = `http://127.0.0.1:${port}`;
-  const browser = await chromium.launch({
-    executablePath: CHROME_EXE,
+  const launchOpts = {
     headless: true,
     args: ["--enable-webgl", "--ignore-gpu-blocklist", "--use-gl=angle", "--use-angle=swiftshader"],
-  });
+  };
+  if (CHROME_EXE && fs.existsSync(CHROME_EXE)) {
+    launchOpts.executablePath = CHROME_EXE;
+  }
+  const browser = await chromium.launch(launchOpts);
 
   const leftMov = path.join(OUT_DIR, "left_character_30fps_alpha.mov");
   const rightMov = path.join(OUT_DIR, "right_character_30fps_alpha.mov");
@@ -623,21 +665,22 @@ async function main() {
     console.log(`[30fps-v28] Ready (UtSystem=${initInfo.hasUtSystem}, dt=${DT_MS.toFixed(3)}ms, beforeModelUpdate=ON)`);
 
     if (QUICK_MOUTH_OUT) {
-      const cases = [
-        { label: "lisa_idle (neutral)", ck: "lisa", emotion: "neutral", mouth: 0.0 },
-        { label: "lisa_speak (0.85)", ck: "lisa", emotion: "neutral", mouth: 0.85 },
-        { label: "yukina_speak (0.85)", ck: "yukina", emotion: "neutral", mouth: 0.85 },
-        { label: "ako_speak (0.85)", ck: "ako", emotion: "happy", mouth: 0.85 },
-      ];
+      const firstChars = [...charKeys].slice(0, 3);
+      const cases = [];
+      for (const ck of firstChars) {
+        cases.push({ label: `${ck}_idle (neutral)`, ck, emotion: "neutral", mouth: 0.0 });
+        cases.push({ label: `${ck}_speak (0.85)`, ck, emotion: "neutral", mouth: 0.85 });
+      }
       const shotsOut = [];
       for (const cs of cases) {
-        const semMap = charMeta[cs.ck]?.semantic_motions || {};
+        const metaEntry = charMeta[cs.ck] || {};
+        const semMap = metaEntry.semantic_motions || {};
         const idleGroup = semMap.idle || "idle01";
         await page.evaluate(
-          ({ c, u, idle }) => window.__ensureCharacter(c, u, idle),
-          { c: cs.ck, u: `/models/${cs.ck}/model.json`, idle: idleGroup }
+          ({ c, u, idle, guard }) => window.__ensureCharacter(c, u, idle, guard),
+          { c: cs.ck, u: `/models/${cs.ck}/model.json`, idle: idleGroup, guard: metaEntry.neutral_mouth_guard || null }
         );
-        const expName = (EMOTION_EXP_MAP[cs.ck] && EMOTION_EXP_MAP[cs.ck][cs.emotion]) || EMOTION_EXP_MAP[cs.ck]?.neutral;
+        const expName = resolveExpressionName(metaEntry, cs.emotion);
         const warmInfo = await page.evaluate((a) => window.__startShotMotion(a), {
           charKey: cs.ck, expName, motionGroup: idleGroup, allowClosedEyes: false, warmupFrames: 18, emotion: cs.emotion,
         });
@@ -679,23 +722,28 @@ async function main() {
       const quickFrames = [];
       for (const side of ["left", "right"]) {
         const slot = shot0.stage?.[side];
-        const ck = slot.character;
-        const semMap = charMeta[ck]?.semantic_motions || {};
-        const idleGroup = semMap.idle || "idle01";
-        await page.evaluate(
-          ({ c, u, idle }) => window.__ensureCharacter(c, u, idle),
-          { c: ck, u: `/models/${ck}/model.json`, idle: idleGroup }
-        );
-        const expName = (EMOTION_EXP_MAP[ck] && EMOTION_EXP_MAP[ck][slot.emotion]) || EMOTION_EXP_MAP[ck]?.neutral;
-        const motionGroup = semMap[slot.motion || "idle"] || idleGroup;
-        const warmInfo = await page.evaluate((a) => window.__startShotMotion(a), {
-          charKey: ck, expName, motionGroup, allowClosedEyes: false, warmupFrames: 24,
-        });
-        console.log(`[QUICK_S01] ${side} (${ck}) warmed:`, warmInfo);
-        const res = await page.evaluate((a) => window.__renderBatch(a), {
-          charKey: ck, allowClosedEyes: false, mouthSamples: [0, 0.25, 0.45, 0.2, 0], startIdx: 0, midCuesByFrame: {},
-        });
-        quickFrames.push(res.frames);
+        if (!slot) {
+          quickFrames.push([]);
+        } else {
+          const ck = slot.character;
+          const metaEntry = charMeta[ck] || {};
+          const semMap = metaEntry.semantic_motions || {};
+          const idleGroup = semMap.idle || "idle01";
+          await page.evaluate(
+            ({ c, u, idle, guard }) => window.__ensureCharacter(c, u, idle, guard),
+            { c: ck, u: `/models/${ck}/model.json`, idle: idleGroup, guard: metaEntry.neutral_mouth_guard || null }
+          );
+          const expName = resolveExpressionName(metaEntry, slot.emotion);
+          const motionGroup = semMap[slot.motion || "idle"] || idleGroup;
+          const warmInfo = await page.evaluate((a) => window.__startShotMotion(a), {
+            charKey: ck, expName, motionGroup, allowClosedEyes: false, warmupFrames: 24,
+          });
+          console.log(`[QUICK_S01] ${side} (${ck}) warmed:`, warmInfo);
+          const res = await page.evaluate((a) => window.__renderBatch(a), {
+            charKey: ck, allowClosedEyes: false, mouthSamples: [0, 0.25, 0.45, 0.2, 0], startIdx: 0, midCuesByFrame: {},
+          });
+          quickFrames.push(res.frames);
+        }
       }
       fs.mkdirSync(path.dirname(QUICK_S01_OUT), { recursive: true });
       const dataUrl = await page.evaluate(async ([leftArr, rightArr]) => {
@@ -759,14 +807,15 @@ async function main() {
           prevSpeaking,
           speaking: Boolean(slot.speaking),
         };
-        const semMap = charMeta[ck]?.semantic_motions || {};
+        const metaEntry = charMeta[ck] || {};
+        const semMap = metaEntry.semantic_motions || {};
         const idleGroup = semMap.idle || "idle01";
         const ensureRes = await page.evaluate(
-          ({ c, u, idle }) => window.__ensureCharacter(c, u, idle),
-          { c: ck, u: `/models/${ck}/model.json`, idle: idleGroup }
+          ({ c, u, idle, guard }) => window.__ensureCharacter(c, u, idle, guard),
+          { c: ck, u: `/models/${ck}/model.json`, idle: idleGroup, guard: metaEntry.neutral_mouth_guard || null }
         );
 
-        const expName = (EMOTION_EXP_MAP[ck] && EMOTION_EXP_MAP[ck][slot.emotion]) || EMOTION_EXP_MAP[ck]?.neutral;
+        const expName = resolveExpressionName(metaEntry, slot.emotion);
         const motionGroup = semMap[slot.motion || "idle"] || idleGroup;
         const allowClosedEyes = slot.emotion === "sigh";
         const { samples: allMouth, synthetic } = sampleMouthAt30fps(shot, Boolean(slot.speaking), nFrames, isMock);
@@ -775,7 +824,7 @@ async function main() {
         for (const cue of slot.mid_cues || []) {
           const cf = Math.max(1, Math.min(nFrames - 1, Math.round((cue.at_sec || 0) * CLIP_FPS)));
           midCuesByFrame[cf] = {
-            expName: cue.emotion ? ((EMOTION_EXP_MAP[ck] && EMOTION_EXP_MAP[ck][cue.emotion]) || null) : null,
+            expName: cue.emotion ? resolveExpressionName(metaEntry, cue.emotion) : null,
             motionGroup: cue.motion ? (semMap[cue.motion] || cue.motion) : null,
           };
         }

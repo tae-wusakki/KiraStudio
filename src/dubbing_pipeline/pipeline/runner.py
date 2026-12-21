@@ -6,7 +6,7 @@ import json
 import os
 import wave
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 from pydantic import BaseModel, Field
@@ -88,7 +88,12 @@ class RunSummary(BaseModel):
     shots: list[ShotArtifact]
 
 
-def create_tts_provider(provider_name: str, settings: SettingsBundle) -> TTSProvider:
+def create_tts_provider(
+    provider_name: str,
+    settings: SettingsBundle,
+    *,
+    voice_refs_path: str | Path | None = None,
+) -> TTSProvider:
     if provider_name == "mock":
         return MockTTSProvider()
     if provider_name == "fish_audio":
@@ -99,6 +104,7 @@ def create_tts_provider(provider_name: str, settings: SettingsBundle) -> TTSProv
         )
     if provider_name == "gpt_sovits":
         return GPTSoVITSProvider(
+            voice_refs_path=voice_refs_path,
             max_concurrency=1,
             max_retries=min(2, settings.pipeline.tts_max_retries),
             timeout_sec=max(60.0, settings.pipeline.tts_timeout_sec),
@@ -117,11 +123,13 @@ class PipelineRunner:
         characters: CharactersRegistry,
         provider: TTSProvider,
         base_dir: str | Path = ".",
+        pack_dir: str | Path | None = None,
     ) -> None:
         self.settings = settings
         self.characters = characters
         self.provider = provider
         self.base_dir = Path(base_dir)
+        self.pack_dir = Path(pack_dir).resolve() if pack_dir is not None else None
         self.cache = AudioCacheManager(self._resolve_path(settings.pipeline.audio_cache_dir))
 
     def _resolve_path(self, rel_or_abs: str) -> Path:
@@ -132,12 +140,28 @@ class PipelineRunner:
         p = Path(rel_or_abs)
         if p.is_absolute():
             return p
-        pack_dir = os.environ.get("KIRA_PACK_DIR")
-        if pack_dir:
-            cand = Path(pack_dir) / p
+        roots: list[Path] = []
+        if self.pack_dir is not None:
+            roots.append(self.pack_dir)
+        else:
+            env_pack = os.environ.get("KIRA_PACK_DIR")
+            if env_pack:
+                roots.append(Path(env_pack).resolve())
+        base_resolved = self.base_dir.resolve()
+        if base_resolved not in roots:
+            roots.append(base_resolved)
+
+        checked_first: Path | None = None
+        for root in roots:
+            cand = (root / p).resolve()
+            if cand != root and root not in cand.parents:
+                raise ValueError(f"Clip path escapes allowed directory '{root}': {rel_or_abs}")
+            if checked_first is None:
+                checked_first = cand
             if cand.is_file():
                 return cand
-        return self.base_dir / p
+        assert checked_first is not None
+        return checked_first
 
     @staticmethod
     def _read_wav_mono_f32(path: Path) -> tuple[np.ndarray, int]:
@@ -294,7 +318,11 @@ class PipelineRunner:
         )
         return shot_idx, artifact
 
-    async def run_document(self, script: ScriptDocument) -> RunSummary:
+    async def run_document(
+        self,
+        script: ScriptDocument,
+        on_shot_done: Callable[[int, int, ShotArtifact], None] | None = None,
+    ) -> RunSummary:
         # 提前校验所有主角色及 stage 同框角色配置
         for s in script.shots:
             self.characters.get_character(s.character)
@@ -303,10 +331,27 @@ class PipelineRunner:
                     if slot is not None:
                         self.characters.get_character(slot.character)
 
-        tasks = [self._process_shot(i, script) for i in range(len(script.shots))]
-        results = await asyncio.gather(*tasks)
-        results.sort(key=lambda item: item[0])
-        artifacts = [art for _, art in results]
+        total = len(script.shots)
+        if on_shot_done is None:
+            tasks = [self._process_shot(i, script) for i in range(total)]
+            results = await asyncio.gather(*tasks)
+            results.sort(key=lambda item: item[0])
+            artifacts = [art for _, art in results]
+        else:
+            done_count = 0
+            lock = asyncio.Lock()
+
+            async def _run_one(i: int) -> tuple[int, ShotArtifact]:
+                nonlocal done_count
+                idx_out, art = await self._process_shot(i, script)
+                async with lock:
+                    done_count += 1
+                    on_shot_done(done_count, total, art)
+                return idx_out, art
+
+            results = await asyncio.gather(*[_run_one(i) for i in range(total)])
+            results.sort(key=lambda item: item[0])
+            artifacts = [art for _, art in results]
 
         # 计算确定性时间轴（支持 overlap 抢话提前切入与 dead_air 冷场留白）
         cursor = 0.0
@@ -386,6 +431,8 @@ def run_pipeline_sync(
     provider_override: str | None = None,
     base_dir: str | Path = ".",
     output_dir_override: str | Path | None = None,
+    pack_dir: str | Path | None = None,
+    voice_refs_path: str | Path | None = None,
 ) -> RunSummary:
     settings = load_settings(settings_path)
     if output_dir_override is not None:
@@ -393,6 +440,12 @@ def run_pipeline_sync(
     characters = load_characters(characters_path)
     script = load_script(script_path)
     provider_name = provider_override or settings.pipeline.default_tts_provider
-    provider = create_tts_provider(provider_name, settings)
-    runner = PipelineRunner(settings=settings, characters=characters, provider=provider, base_dir=base_dir)
+    provider = create_tts_provider(provider_name, settings, voice_refs_path=voice_refs_path)
+    runner = PipelineRunner(
+        settings=settings,
+        characters=characters,
+        provider=provider,
+        base_dir=base_dir,
+        pack_dir=pack_dir,
+    )
     return asyncio.run(runner.run_document(script))

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 import wave
 from pathlib import Path
@@ -12,23 +13,11 @@ try:
 except Exception:  # pragma: no cover
     jieba = None
 
-# 邦邦常用专有名词与高频短语保护词典
-_CUSTOM_WORDS: tuple[str, ...] = (
-    "三花猫",
-    "友希那",
-    "友希那姐",
-    "橘白色",
-    "小鱼干",
-    "粘毛滚筒",
+# 通用中文高频短语保护词典；私有专有名词请通过环境变量 KIRA_CUSTOM_WORDS_FILE 按行加载
+_DEFAULT_CUSTOM_WORDS: tuple[str, ...] = (
     "录音室",
     "呼吸节奏",
-    "漆黑兽王",
-    "兽王大人",
-    "猫中王者",
-    "后台小巷",
-    "纸箱旁边",
     "十分钟",
-    "共鸣契约",
     "那边",
     "慢悠悠",
     "晒太阳",
@@ -39,12 +28,25 @@ _CUSTOM_WORDS: tuple[str, ...] = (
     "近景照",
     "排练前",
     "一会儿",
-    "袖子上",
-    "收进包里",
     "停下来",
     "超厉害",
-    "小巷那边",
 )
+
+
+def _load_custom_words() -> tuple[str, ...]:
+    words = list(_DEFAULT_CUSTOM_WORDS)
+    extra_file = os.environ.get("KIRA_CUSTOM_WORDS_FILE")
+    if extra_file:
+        p = Path(extra_file)
+        if p.is_file():
+            for line in p.read_text(encoding="utf-8").splitlines():
+                w = line.strip()
+                if w and not w.startswith("#") and w not in words:
+                    words.append(w)
+    return tuple(words)
+
+
+_CUSTOM_WORDS: tuple[str, ...] = _load_custom_words()
 
 if jieba is not None:
     jieba.setLogLevel(60)
@@ -78,7 +80,7 @@ def _polish_subtitle_text(text: str) -> str:
 
 
 def compute_mouth_envelope(wav_path: str | Path, fps: int = 30) -> list[float]:
-    """从单声道/双声道 16-bit WAV 计算按帧归一化的 RMS 振幅包络 (0.0 - 1.0)。"""
+    """从单声道/双声道 8/16/32-bit PCM WAV 计算按帧归一化的 RMS 振幅包络 (0.0 - 1.0)。"""
     p = Path(wav_path)
     if not p.exists() or p.suffix.lower() != ".wav":
         return []
@@ -88,17 +90,22 @@ def compute_mouth_envelope(wav_path: str | Path, fps: int = 30) -> list[float]:
             sampwidth = wf.getsampwidth()
             framerate = wf.getframerate()
             n_frames = wf.getnframes()
-            if n_frames == 0 or framerate <= 0 or sampwidth != 2:
+            if n_frames == 0 or framerate <= 0 or sampwidth not in (1, 2, 4):
                 return []
             raw = wf.readframes(n_frames)
     except Exception:
         return []
 
-    samples = np.frombuffer(raw, dtype=np.int16).astype(np.float32)
+    if sampwidth == 2:
+        samples = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+    elif sampwidth == 1:
+        samples = (np.frombuffer(raw, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
+    else:
+        samples = np.frombuffer(raw, dtype=np.int32).astype(np.float32) / 2147483648.0
+
     if n_channels > 1:
         samples = samples.reshape(-1, n_channels).mean(axis=1)
 
-    samples /= 32768.0
     step = max(1, int(round(framerate / float(fps))))
     rms_values: list[float] = []
     for start in range(0, len(samples), step):
@@ -336,7 +343,7 @@ def split_subtitle_chunks(
 ) -> list[dict[str, Any]]:
     """V2.6 综艺字幕切分：
     - 支持编剧手写 `/` 强制断行（输出及送 TTS 前自动剥离 `/`）；
-    - 严禁跨句粘连（如 `排练马上开始了。` 与 `来，友希那` 严格分开）；
+    - 严禁跨句粘连（如 `排练马上开始了。` 与 `来，准备开始` 严格分开）；
     - 严禁劈断中文词组与成对标点，严禁助词 `的/了/着/过` 落在新行开头；
     - 输出自动去除行尾句号 `。` 与逗号 `，`，句中逗号换单个空格。
     """
