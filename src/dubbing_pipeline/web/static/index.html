@@ -681,6 +681,7 @@
             <span class="badge neutral" id="audioReadyPill">已配音 0 / 0</span>
           </div>
           <div class="section-actions">
+            <button id="openLive2dBtn" class="btn-ghost btn-sm" title="打开 Live2D 动作与表情试看器">Live2D 试看</button>
             <button id="addShotBtn" class="btn-ghost btn-sm">+ 新增镜头</button>
           </div>
         </div>
@@ -689,6 +690,56 @@
       </section>
     </main>
   </div>
+
+  <!-- Live2D Preview Drawer (preview & backfill only, no browser video export) -->
+  <div id="live2dBackdrop" style="display:none;position:fixed;inset:0;background:rgba(10,14,22,0.55);z-index:80;"></div>
+  <aside id="live2dDrawer" style="display:none;position:fixed;top:0;right:0;width:min(460px,96vw);height:100vh;background:var(--card,#171c26);border-left:1px solid var(--border,rgba(255,255,255,0.1));z-index:81;padding:18px;box-sizing:border-box;flex-direction:column;gap:12px;overflow:auto;">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+      <div>
+        <h3 style="margin:0;font-size:15px;">Live2D 动作/表情试看器</h3>
+        <div style="font-size:12px;opacity:0.7;margin-top:2px;">仅预览与回填 YAML，最终导出仍走 30fps ProRes 4444 管线</div>
+      </div>
+      <button id="closeLive2dBtn" class="btn-ghost btn-sm">关闭</button>
+    </div>
+    <div id="live2dStatusCard" style="display:none;padding:12px;border-radius:10px;border:1px solid rgba(245,158,11,0.35);background:rgba(245,158,11,0.1);font-size:13px;line-height:1.5;"></div>
+    <div id="live2dControls" style="display:none;flex-direction:column;gap:10px;">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <label style="font-size:12px;display:flex;flex-direction:column;gap:4px;">角色
+          <select id="l2dCharSelect"></select>
+        </label>
+        <label style="font-size:12px;display:flex;flex-direction:column;gap:4px;">目标镜头
+          <select id="l2dShotSelect"></select>
+        </label>
+      </div>
+      <div style="background:rgba(0,0,0,0.22);border:1px solid var(--border,rgba(255,255,255,0.08));border-radius:12px;display:flex;justify-content:center;align-items:center;padding:8px;">
+        <canvas id="live2dPreviewCanvas" width="380" height="440" style="width:380px;height:440px;max-width:100%;display:block;"></canvas>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;">
+        <label style="font-size:12px;display:flex;flex-direction:column;gap:4px;">表情 (expression)
+          <select id="l2dExpSelect"></select>
+        </label>
+        <button id="l2dPlayExpBtn" class="btn-ghost btn-sm">试播表情</button>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;">
+        <label style="font-size:12px;display:flex;flex-direction:column;gap:4px;">动作 (motion)
+          <select id="l2dMotionSelect"></select>
+        </label>
+        <button id="l2dPlayMotionBtn" class="btn-ghost btn-sm">试播动作</button>
+      </div>
+      <label style="font-size:12px;display:flex;flex-direction:column;gap:4px;">
+        <span>嘴型开合测试 (PARAM_MOUTH_OPEN_Y)：<strong id="l2dMouthVal">0.00</strong></span>
+        <input id="l2dMouthSlider" type="range" min="0" max="1" step="0.05" value="0" />
+      </label>
+      <div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding-top:4px;border-top:1px solid var(--border,rgba(255,255,255,0.08));">
+        <select id="l2dSlotSelect">
+          <option value="left">左槽位 (left)</option>
+          <option value="right">右槽位 (right)</option>
+        </select>
+        <button id="l2dBackfillBtn" class="btn-primary btn-sm">回填到当前镜头</button>
+      </div>
+      <div id="l2dHintMsg" style="font-size:12px;opacity:0.75;"></div>
+    </div>
+  </aside>
 
   <script>
     const state = {
@@ -940,10 +991,13 @@
           const color = charColor(s.character);
           const meta = state.synthMeta[s.shot_id];
           const metaText = meta
-            ? `底模 ${meta.model_profile} · ${meta.resolved_lang} · ${meta.duration_sec}s · 耗时 ${meta.elapsed_sec}s`
+            ? `底模 ${meta.model_profile} · emotion_ref: ${meta.matched_emotion_ref || "default"} · ${meta.resolved_lang} · ${meta.duration_sec}s · 耗时 ${meta.elapsed_sec}s`
             : s.audio_url
               ? "已有试听音频"
               : "未生成音频";
+          const emoBadge = meta
+            ? `<span class="badge ${meta.matched_emotion_ref && meta.matched_emotion_ref !== "default" ? "purple" : "neutral"}">emotion_ref: ${escapeHtml(meta.matched_emotion_ref || "default")}</span>`
+            : "";
           const audioHtml = s.audio_url
             ? `<audio controls preload="metadata" src="${escapeHtml(s.audio_url)}"></audio>`
             : `<span class="badge neutral">点击右侧「重生成」试听</span>`;
@@ -970,9 +1024,11 @@
               <div class="shot-bottom">
                 <div class="audio-area">
                   ${audioHtml}
+                  ${emoBadge}
                   <span class="meta-note">${escapeHtml(metaText)}</span>
                 </div>
                 <div class="shot-right-actions">
+                  <button class="btn-ghost btn-sm" data-act="preview-l2d">试看动作</button>
                   <button class="btn-primary btn-sm" data-act="synth">重生成</button>
                 </div>
               </div>
@@ -1024,6 +1080,10 @@
           state.script.shots.splice(idx, 1);
           setDirty(true);
           renderAll();
+        });
+        card.querySelector('[data-act="preview-l2d"]').addEventListener("click", () => {
+          const shot = state.script.shots[idx];
+          openLive2dDrawer(shot.character, idx);
         });
         const synthBtn = card.querySelector('[data-act="synth"]');
         synthBtn.addEventListener("click", async () => {
@@ -1145,6 +1205,180 @@
       const data = await res.json();
       if (!res.ok) return setProgress(0, "启动失败", data.detail || "未知错误", "danger");
       pollJob(data.job_id, "resolve");
+    });
+
+    // Live2D preview drawer (preview & backfill only)
+    const l2dState = {
+      catalog: null,
+      scriptsLoaded: false,
+      app: null,
+      model: null,
+      activeChar: null,
+      mouthOverride: 0.0,
+    };
+
+    function loadScriptOnce(src) {
+      return new Promise((resolve, reject) => {
+        if (document.querySelector(`script[data-l2d-src="${src}"]`)) return resolve();
+        const s = document.createElement("script");
+        s.src = src;
+        s.dataset.l2dSrc = src;
+        s.onload = () => resolve();
+        s.onerror = () => reject(new Error(`加载失败: ${src}`));
+        document.head.appendChild(s);
+      });
+    }
+
+    async function ensureLive2dVendorScripts() {
+      if (l2dState.scriptsLoaded) return;
+      await loadScriptOnce("/api/live2d/vendor/live2d.min.js");
+      await loadScriptOnce("/api/live2d/vendor/pixi.min.js");
+      await loadScriptOnce("/api/live2d/vendor/cubism2.min.js");
+      l2dState.scriptsLoaded = true;
+    }
+
+    function closeLive2dDrawer() {
+      $("live2dBackdrop").style.display = "none";
+      $("live2dDrawer").style.display = "none";
+    }
+
+    function populateL2dOptions(charKey) {
+      const entry = l2dState.catalog?.characters?.[charKey];
+      const exps = entry?.expressions || [];
+      const mots = entry?.motions || [];
+      $("l2dExpSelect").innerHTML = exps.length
+        ? exps.map((e) => `<option value="${escapeHtml(e)}">${escapeHtml(e)}</option>`).join("")
+        : `<option value="">(无可用表情)</option>`;
+      $("l2dMotionSelect").innerHTML = mots.length
+        ? mots.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join("")
+        : `<option value="">(无可用动作)</option>`;
+    }
+
+    async function loadL2dModel(charKey) {
+      const entry = l2dState.catalog?.characters?.[charKey];
+      if (!entry) return;
+      populateL2dOptions(charKey);
+      $("l2dHintMsg").textContent = `正在加载 ${charKey}…`;
+      try {
+        await ensureLive2dVendorScripts();
+        const canvas = $("live2dPreviewCanvas");
+        if (!l2dState.app) {
+          l2dState.app = new window.PIXI.Application({
+            view: canvas,
+            width: 380,
+            height: 440,
+            backgroundAlpha: 0,
+            antialias: true,
+          });
+        }
+        if (l2dState.model) {
+          l2dState.app.stage.removeChild(l2dState.model);
+          l2dState.model.destroy?.();
+          l2dState.model = null;
+        }
+        const model = await window.PIXI.live2d.Live2DModel.from(entry.model_url, { autoInteract: false });
+        const natH = model.height || 2200;
+        const sc = (440 * 0.92) / natH;
+        model.scale.set(sc);
+        model.anchor.set(0.5, 0.0);
+        model.x = 190;
+        model.y = 14;
+        if (model.internalModel && typeof model.internalModel.on === "function") {
+          model.internalModel.on("beforeModelUpdate", () => {
+            const core = model.internalModel && model.internalModel.coreModel;
+            if (core && l2dState.mouthOverride >= 0) {
+              core.setParamFloat("PARAM_MOUTH_OPEN_Y", l2dState.mouthOverride);
+            }
+          });
+        }
+        l2dState.app.stage.addChild(model);
+        l2dState.model = model;
+        l2dState.activeChar = charKey;
+        $("l2dHintMsg").textContent = `已加载 ${charKey}（表情 ${entry.expressions.length} · 动作 ${entry.motions.length}）`;
+      } catch (err) {
+        $("l2dHintMsg").textContent = `Live2D 加载失败: ${err.message}`;
+      }
+    }
+
+    async function openLive2dDrawer(preferredChar = null, preferredShotIdx = 0) {
+      $("live2dBackdrop").style.display = "block";
+      $("live2dDrawer").style.display = "flex";
+      $("live2dStatusCard").style.display = "none";
+      $("live2dControls").style.display = "none";
+      try {
+        const res = await fetch("/api/live2d/catalog");
+        const cat = await res.json();
+        l2dState.catalog = cat;
+        if (!cat.available || !cat.vendor_ready) {
+          $("live2dStatusCard").style.display = "block";
+          $("live2dStatusCard").textContent = cat.hint || "当前环境暂不可用 Live2D 预览，请检查素材包模式与运行库配置。";
+          return;
+        }
+        const charKeys = Object.keys(cat.characters).sort();
+        $("l2dCharSelect").innerHTML = charKeys
+          .map((k) => `<option value="${escapeHtml(k)}">${escapeHtml(k)}</option>`)
+          .join("");
+        $("l2dShotSelect").innerHTML = (state.script?.shots || [])
+          .map((s, i) => `<option value="${i}">${escapeHtml(s.shot_id)} (${escapeHtml(s.character)})</option>`)
+          .join("");
+        $("l2dShotSelect").value = String(preferredShotIdx || 0);
+        const initChar = preferredChar && cat.characters[preferredChar] ? preferredChar : charKeys[0];
+        $("l2dCharSelect").value = initChar;
+        $("live2dControls").style.display = "flex";
+        await loadL2dModel(initChar);
+      } catch (err) {
+        $("live2dStatusCard").style.display = "block";
+        $("live2dStatusCard").textContent = `读取 Live2D 目录失败: ${err.message}`;
+      }
+    }
+
+    $("openLive2dBtn").addEventListener("click", () => openLive2dDrawer(state.script?.shots?.[0]?.character || null, 0));
+    $("closeLive2dBtn").addEventListener("click", closeLive2dDrawer);
+    $("live2dBackdrop").addEventListener("click", closeLive2dDrawer);
+    $("l2dCharSelect").addEventListener("change", (e) => loadL2dModel(e.target.value));
+    $("l2dPlayExpBtn").addEventListener("click", () => {
+      const exp = $("l2dExpSelect").value;
+      if (l2dState.model && exp) {
+        try {
+          l2dState.model.expression(exp);
+          $("l2dHintMsg").textContent = `已触发表情: ${exp}`;
+        } catch (err) {
+          $("l2dHintMsg").textContent = `表情播放失败: ${err.message}`;
+        }
+      }
+    });
+    $("l2dPlayMotionBtn").addEventListener("click", () => {
+      const mot = $("l2dMotionSelect").value;
+      if (l2dState.model && mot) {
+        try {
+          l2dState.model.motion(mot, 0);
+          $("l2dHintMsg").textContent = `已触发动作: ${mot}`;
+        } catch (err) {
+          $("l2dHintMsg").textContent = `动作播放失败: ${err.message}`;
+        }
+      }
+    });
+    $("l2dMouthSlider").addEventListener("input", (e) => {
+      const v = Number(e.target.value || 0);
+      l2dState.mouthOverride = v;
+      $("l2dMouthVal").textContent = v.toFixed(2);
+    });
+    $("l2dBackfillBtn").addEventListener("click", () => {
+      const shotIdx = Number($("l2dShotSelect").value || 0);
+      const slot = $("l2dSlotSelect").value || "left";
+      const shot = state.script?.shots?.[shotIdx];
+      if (!shot) return;
+      const ck = $("l2dCharSelect").value;
+      const exp = $("l2dExpSelect").value;
+      const mot = $("l2dMotionSelect").value;
+      if (!shot.stage) shot.stage = {};
+      if (!shot.stage[slot]) shot.stage[slot] = { character: ck, speaking: slot === "left" };
+      shot.stage[slot].character = ck;
+      if (exp) shot.stage[slot].emotion = exp;
+      if (mot) shot.stage[slot].motion = mot;
+      setDirty(true);
+      $("l2dHintMsg").textContent = `已回填至 ${shot.shot_id}.stage.${slot}（${ck} / ${exp || "-"} / ${mot || "-"}），请点击「保存剧本」写回 YAML。`;
+      setProgress(100, "已回填 Live2D 动作", `${shot.shot_id}.${slot} -> ${exp || "-"} / ${mot || "-"}（待保存）`, "warn");
     });
 
     loadState().catch((err) => setProgress(0, "初始化失败", err.message, "danger"));

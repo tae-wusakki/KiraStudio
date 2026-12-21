@@ -29,7 +29,15 @@
       "ref_audio_path": "packs/demo_sample/refs/hana_ref.wav",
       "prompt_text": "ちょっと休憩して、お茶でも飲まない？",
       "prompt_lang": "ja",
-      "text_lang": "zh"
+      "text_lang": "zh",
+      "emotion_refs": {
+        "excited": {
+          "ref_audio_path": "packs/demo_sample/refs/hana_excited.wav",
+          "prompt_text": "やった！今すぐ始めよう！",
+          "prompt_lang": "ja",
+          "model_profile": "v2Pro"
+        }
+      }
     }
   }
 }

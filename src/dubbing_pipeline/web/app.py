@@ -25,8 +25,52 @@ from dubbing_pipeline.web.jobs import JobManager, parse_remotion_progress
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 _SAFE_SEGMENT_RE = re.compile(r"^[A-Za-z0-9_\-\.]+$")
+_ALLOWED_LIVE2D_EXTS = frozenset({".json", ".moc", ".mtn", ".png", ".js"})
+_ALLOWED_VENDOR_FILES = frozenset({"live2d.min.js", "pixi.min.js", "cubism2.min.js"})
 
 CommandRunner = Callable[[list[str], Path, Callable[[str], None]], Awaitable[int]]
+
+
+def _match_emotion_ref_meta(char_ref: dict[str, Any], emotion: str | None) -> tuple[str, str]:
+    base_profile = str(char_ref.get("model_profile") or "default")
+    emo_map = char_ref.get("emotion_refs")
+    if emotion and isinstance(emo_map, dict):
+        want = emotion.strip().lower()
+        for k, sub in emo_map.items():
+            if isinstance(sub, dict) and str(k).strip().lower() == want:
+                return str(k), str(sub.get("model_profile") or base_profile)
+    return "default", base_profile
+
+
+def _resolve_live2d_dir(pack_root: Path, repo_root: Path) -> Path | None:
+    env_dir = os.environ.get("KIRA_LIVE2D_DIR")
+    if env_dir:
+        cand = Path(env_dir).resolve()
+        if cand.is_dir():
+            return cand
+    for cand in (pack_root / "assets" / "live2d", repo_root / "assets" / "live2d"):
+        if cand.is_dir():
+            return cand.resolve()
+    return None
+
+
+def _resolve_vendor_file(repo_root: Path, filename: str) -> Path | None:
+    if filename not in _ALLOWED_VENDOR_FILES:
+        return None
+    env_vendor = os.environ.get("KIRA_LIVE2D_VENDOR_DIR")
+    candidates: list[Path] = []
+    if env_vendor:
+        candidates.append(Path(env_vendor) / filename)
+    stage_dir = repo_root / "stage-renderer"
+    candidates.append(stage_dir / "vendor" / filename)
+    if filename == "pixi.min.js":
+        candidates.append(stage_dir / "node_modules" / "pixi.js" / "dist" / "browser" / "pixi.min.js")
+    elif filename == "cubism2.min.js":
+        candidates.append(stage_dir / "node_modules" / "pixi-live2d-display" / "dist" / "cubism2.min.js")
+    for cand in candidates:
+        if cand.is_file():
+            return cand.resolve()
+    return None
 
 
 class ShotEditPayload(BaseModel):
@@ -215,6 +259,8 @@ def create_app(
         characters_list = []
         for key, cfg in chars_cfg.characters.items():
             vr = char_refs.get(key) or {}
+            emo_refs = vr.get("emotion_refs")
+            emo_keys = sorted(str(k) for k in emo_refs.keys()) if isinstance(emo_refs, dict) else []
             characters_list.append(
                 {
                     "key": key,
@@ -224,6 +270,7 @@ def create_app(
                     "model_profile": vr.get("model_profile") or "default",
                     "prompt_lang": vr.get("prompt_lang") or "-",
                     "text_lang": vr.get("text_lang") or voice_refs.get("default_text_lang", "zh"),
+                    "emotion_refs": emo_keys,
                 }
             )
 
@@ -328,7 +375,8 @@ def create_app(
         voice_refs_path = pack_cfg.resolve_voice_refs_path(pack_root)
         voice_refs = _load_voice_refs_safe(voice_refs_path)
         char_ref = (voice_refs.get("characters") or {}).get(req.character) or {}
-        model_profile = str(char_ref.get("model_profile") or ("mock" if req.provider == "mock" else "default"))
+        matched_emotion_ref, effective_profile = _match_emotion_ref_meta(char_ref, req.emotion)
+        model_profile = effective_profile if char_ref else ("mock" if req.provider == "mock" else "default")
         resolved_lang = detect_text_lang(
             req.text,
             explicit_lang=req.lang,
@@ -368,12 +416,116 @@ def create_app(
             "shot_id": shot_id,
             "provider": req.provider,
             "model_profile": model_profile if req.provider == "gpt_sovits" else "mock-sine",
+            "matched_emotion_ref": matched_emotion_ref,
             "resolved_lang": resolved_lang,
             "duration_sec": res.duration_sec,
             "sample_rate": res.sample_rate,
             "elapsed_sec": elapsed,
             "audio_url": f"/api/audio/{req.project_id}/{shot_id}.wav?t={int(time.time() * 1000)}",
         }
+
+    @app.get("/api/live2d/catalog")
+    async def get_live2d_catalog() -> dict[str, Any]:
+        vendor_files_ready = {fn: (_resolve_vendor_file(repo_root, fn) is not None) for fn in sorted(_ALLOWED_VENDOR_FILES)}
+        vendor_ready = all(vendor_files_ready.values())
+        if pack_cfg.character_mode != "live2d":
+            return {
+                "available": False,
+                "vendor_ready": vendor_ready,
+                "vendor_files": vendor_files_ready,
+                "character_mode": pack_cfg.character_mode,
+                "hint": f"当前素材包为 {pack_cfg.character_mode} 模式（非 live2d），无需加载 Live2D 动作试看器。",
+                "characters": {},
+            }
+        l2d_dir = _resolve_live2d_dir(pack_root, repo_root)
+        if l2d_dir is None:
+            return {
+                "available": False,
+                "vendor_ready": vendor_ready,
+                "vendor_files": vendor_files_ready,
+                "character_mode": pack_cfg.character_mode,
+                "hint": "未检测到 Live2D 模型目录，请设置环境变量 KIRA_LIVE2D_DIR 或将模型放入 assets/live2d/。",
+                "characters": {},
+            }
+        chars_out: dict[str, Any] = {}
+        for sub in sorted(p for p in l2d_dir.iterdir() if p.is_dir()):
+            model_json = sub / "model.json"
+            if not model_json.is_file():
+                continue
+            ck = sub.name
+            expressions: list[str] = []
+            motions: list[str] = []
+            try:
+                mj = json.loads(model_json.read_text(encoding="utf-8"))
+                if isinstance(mj.get("expressions"), list):
+                    expressions = [str(e["name"]) for e in mj["expressions"] if isinstance(e, dict) and e.get("name")]
+                if isinstance(mj.get("motions"), dict):
+                    motions = sorted(str(k) for k in mj["motions"].keys())
+            except Exception:
+                pass
+            meta_json = sub / "meta.json"
+            if meta_json.is_file():
+                try:
+                    meta = json.loads(meta_json.read_text(encoding="utf-8"))
+                    if not expressions and isinstance(meta.get("expressions"), list):
+                        expressions = [str(e) for e in meta["expressions"]]
+                    if not motions and isinstance(meta.get("motions"), list):
+                        motions = [str(m) for m in meta["motions"]]
+                except Exception:
+                    pass
+            chars_out[ck] = {
+                "expressions": expressions,
+                "motions": motions,
+                "model_url": f"/api/live2d/assets/{ck}/model.json",
+            }
+        hint = (
+            ""
+            if vendor_ready
+            else "已发现 Live2D 模型，但缺少前端运行库（live2d.min.js / pixi.min.js / cubism2.min.js），请配置 KIRA_LIVE2D_VENDOR_DIR。"
+        )
+        return {
+            "available": len(chars_out) > 0,
+            "vendor_ready": vendor_ready,
+            "vendor_files": vendor_files_ready,
+            "character_mode": pack_cfg.character_mode,
+            "hint": hint,
+            "characters": chars_out,
+        }
+
+    @app.get("/api/live2d/assets/{char_key}/{file_path:path}")
+    async def get_live2d_asset(char_key: str, file_path: str) -> FileResponse:
+        _validate_safe_segment(char_key, "char_key")
+        if not file_path or ".." in file_path or "\\" in file_path:
+            raise HTTPException(status_code=400, detail="Invalid asset path")
+        l2d_dir = _resolve_live2d_dir(pack_root, repo_root)
+        if l2d_dir is None:
+            raise HTTPException(status_code=404, detail="Live2D directory not configured")
+        char_dir = (l2d_dir / char_key).resolve()
+        if l2d_dir not in char_dir.parents or not char_dir.is_dir():
+            raise HTTPException(status_code=404, detail="Character Live2D folder not found")
+        target = (char_dir / file_path).resolve()
+        if char_dir not in target.parents:
+            raise HTTPException(status_code=403, detail="Access outside character directory denied")
+        if target.suffix.lower() not in _ALLOWED_LIVE2D_EXTS:
+            raise HTTPException(status_code=403, detail=f"Disallowed file extension: {target.suffix}")
+        if not target.is_file():
+            raise HTTPException(status_code=404, detail="Live2D asset not found")
+        mime_map = {
+            ".json": "application/json",
+            ".moc": "application/octet-stream",
+            ".mtn": "text/plain; charset=utf-8",
+            ".png": "image/png",
+            ".js": "application/javascript",
+        }
+        return FileResponse(target, media_type=mime_map.get(target.suffix.lower(), "application/octet-stream"))
+
+    @app.get("/api/live2d/vendor/{filename}")
+    async def get_live2d_vendor(filename: str) -> FileResponse:
+        _validate_safe_segment(filename, "filename")
+        target = _resolve_vendor_file(repo_root, filename)
+        if target is None:
+            raise HTTPException(status_code=404, detail=f"Vendor script not found: {filename}")
+        return FileResponse(target, media_type="application/javascript")
 
     @app.get("/api/audio/{project_id}/{filename}")
     async def get_audio(project_id: str, filename: str) -> FileResponse:

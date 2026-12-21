@@ -127,16 +127,36 @@ class GPTSoVITSProvider(TTSProvider):
         self._active_gpt_weights: str | None = None
         self._active_sovits_weights: str | None = None
 
-    def get_character_ref(self, character: str) -> dict[str, Any]:
-        ref = self.voice_refs.get(character)
-        if not ref:
+    def resolve_character_ref(
+        self,
+        character: str,
+        emotion: str | None = None,
+    ) -> tuple[dict[str, Any], str]:
+        base_ref = self.voice_refs.get(character)
+        if not base_ref:
             supported = ", ".join(sorted(self.voice_refs.keys())) or "(空)"
             raise GPTSoVITSError(
                 f"角色 '{character}' 未在 voice_refs.json 中注册参考干声（当前已配置: {supported}）。"
             )
-        ref_audio = Path(str(ref.get("ref_audio_path") or ""))
+        matched_key = "default"
+        resolved: dict[str, Any] = dict(base_ref)
+        emo_map = base_ref.get("emotion_refs")
+        if emotion and isinstance(emo_map, dict):
+            want = emotion.strip().lower()
+            for k, sub in emo_map.items():
+                if isinstance(sub, dict) and str(k).strip().lower() == want:
+                    matched_key = str(k)
+                    resolved = {**base_ref, **sub}
+                    break
+        ref_audio = Path(str(resolved.get("ref_audio_path") or ""))
         if not ref_audio.is_file():
-            raise GPTSoVITSError(f"角色 '{character}' 的参考干声文件不存在: {ref_audio}")
+            raise GPTSoVITSError(
+                f"角色 '{character}' (emotion_ref={matched_key}) 的参考干声文件不存在: {ref_audio}"
+            )
+        return resolved, matched_key
+
+    def get_character_ref(self, character: str) -> dict[str, Any]:
+        ref, _ = self.resolve_character_ref(character, None)
         return ref
 
     def _resolve_weights(self, ref: dict[str, Any]) -> tuple[str | None, str | None]:
@@ -171,7 +191,7 @@ class GPTSoVITSProvider(TTSProvider):
             self._active_sovits_weights = sovits_w
 
     async def synthesize(self, req: TTSRequest) -> TTSResult:
-        ref = self.get_character_ref(req.character)
+        ref, _matched_emotion_ref = self.resolve_character_ref(req.character, req.emotion)
         default_char_lang = str(ref.get("text_lang") or self.default_text_lang)
         resolved_lang = detect_text_lang(req.text, explicit_lang=req.lang, default_lang=default_char_lang)
         payload: dict[str, Any] = {
