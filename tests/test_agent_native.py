@@ -49,8 +49,15 @@ def test_mcp_server_rpc_and_all_5_tools(tmp_path: Path) -> None:
 
     list_resp = handle_rpc_request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
     names = {t["name"] for t in list_resp["result"]["tools"]}
-    assert names == {"list_pack_assets", "validate_script", "synth_line", "render_preview", "export_resolve"}
-    assert len(TOOLS) == 5
+    assert names == {
+        "list_pack_assets",
+        "validate_script",
+        "synth_line",
+        "render_preview",
+        "export_resolve",
+        "direct_script",
+    }
+    assert len(TOOLS) == 6
 
     # 1. list_pack_assets
     assets = call_tool("list_pack_assets", {"pack_dir": str(DEMO_PACK)})

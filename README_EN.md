@@ -40,11 +40,13 @@ By design, the **front-end pipeline (`YAML → dynamic multi-model TTS → 30fps
 | Template ID | Format | Use Case | Status |
 |---|---|---|---|
 | `split_stage_9x16` | 9:16 split stage | Manzai comedy, explainers, character dialogue shorts | Built-in |
-| `galgame_16x9` | 16:9 visual novel / AVG | Full-screen backdrop, fading character sprites, bottom translucent dialogue box | Planned |
+| `galgame_16x9` | 16:9 visual novel / AVG | Full-screen backdrop, fading character sprites, bottom translucent dialogue box | Built-in |
 | `chat_group_9x16` | 9:16 chat group / social UI | Fast-paced group messaging and meme sticker skits | Planned |
-| `hybrid_i2v` | 3-layer hybrid production | Everyday Live2D dialogue paired with ComfyUI I2V climax cutaways | Planned |
+| `hybrid_i2v` | 3-layer hybrid production | Everyday Live2D dialogue paired with ComfyUI I2V climax cutaways | Hook built-in |
 
-Next up is the **Director DSL** (`close_up`, `overlap`, `dead_air`) and a storyboard director Agent that enriches plain dialogue into runnable YAML scripts. Deep technical details live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+The first batch of **Director DSL** primitives (`close_up`, `overlap`, `dead_air`) and the rule-based storyboard director Agent are built in (`python -m dubbing_pipeline.cli direct <raw.txt> --out <script.yaml>` or MCP tool `direct_script`). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for deep technical details.
+
+![KiraStudio galgame_16x9 Template Preview](docs/galgame_16x9_preview.png)
 
 ---
 
@@ -111,7 +113,7 @@ pytest -v
 }
 ```
 
-Tools exposed: `list_pack_assets`, `validate_script`, `synth_line`, `render_preview`, `export_resolve`.
+Tools exposed: `list_pack_assets`, `validate_script`, `synth_line`, `render_preview`, `export_resolve`, `direct_script`.
 
 ---
 

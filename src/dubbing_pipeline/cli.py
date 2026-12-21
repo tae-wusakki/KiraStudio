@@ -6,6 +6,7 @@ import os
 import sys
 from pathlib import Path
 
+from dubbing_pipeline.director_agent import enrich_dialogue_to_script, script_to_yaml
 from dubbing_pipeline.mcp_server import collect_doctor_report
 from dubbing_pipeline.packs import load_pack
 from dubbing_pipeline.parser import load_script
@@ -83,6 +84,26 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     return 0 if report["pack"].get("valid") else 1
 
 
+def _cmd_direct(args: argparse.Namespace) -> int:
+    in_path = Path(args.input)
+    raw = in_path.read_text(encoding="utf-8")
+    doc = enrich_dialogue_to_script(
+        raw,
+        template=args.template,
+        project_id=args.project_id,
+        title=args.title or args.project_id,
+    )
+    yaml_text = script_to_yaml(doc)
+    if args.out:
+        out_path = Path(args.out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(yaml_text, encoding="utf-8")
+        print(f"已生成分镜剧本: {out_path} (template={doc.template}, shots={len(doc.shots)})")
+    else:
+        print(yaml_text)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="dubpipe", description="二创动画配音与粗剪自动化流水线 CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -110,6 +131,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_doc.add_argument("--pack", default="packs/demo_sample", help="待检测素材包目录")
     p_doc.add_argument("--json", action="store_true", help="输出结构化 JSON")
     p_doc.set_defaults(func=_cmd_doctor)
+
+    p_dir = sub.add_parser("direct", help="分镜导演：纯文本对话自动加注 Director DSL 生成 YAML")
+    p_dir.add_argument("input", help="纯文本对话文件路径（格式：角色: 台词）")
+    p_dir.add_argument("--out", default=None, help="输出 YAML 路径（省略则打印到标准输出）")
+    p_dir.add_argument("--template", default="split_stage_9x16", help="split_stage_9x16 或 galgame_16x9")
+    p_dir.add_argument("--project-id", default="directed_ep", help="项目 ID")
+    p_dir.add_argument("--title", default=None, help="剧本标题")
+    p_dir.set_defaults(func=_cmd_direct)
     return parser
 
 

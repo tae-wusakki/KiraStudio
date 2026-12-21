@@ -44,6 +44,14 @@ export interface PropItem {
   at_sec: number;
 }
 
+export interface DirectorCue {
+  type: "close_up" | "overlap" | "dead_air";
+  target?: string | null;
+  zoom?: number;
+  sec?: number;
+  effect?: string | null;
+}
+
 export interface SfxCue {
   name: string;
   at_sec: number;
@@ -70,6 +78,11 @@ export interface ShotArtifact {
   stage?: StageLayout | null;
   props: PropItem[];
   sfx: SfxCue[];
+  director?: DirectorCue[];
+  timeline_start_sec?: number;
+  timeline_end_sec?: number;
+  overlap_sec?: number;
+  dead_air_sec?: number;
 }
 
 export interface DynamicClipMeta {
@@ -83,6 +96,7 @@ export interface ManifestData {
   project_id: string;
   title: string;
   aspect_ratio: string;
+  template?: string;
   bgm?: string | null;
   default_bg?: string | null;
   dynamic_clips?: {

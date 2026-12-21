@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from dubbing_pipeline.audio import compute_mouth_envelope, split_subtitle_chunks
 from dubbing_pipeline.parser import (
     CharactersRegistry,
+    DirectorCue,
     PropItem,
     ScriptDocument,
     SettingsBundle,
@@ -59,6 +60,11 @@ class ShotArtifact(BaseModel):
     stage: StageLayout | None = None
     props: list[PropItem] = Field(default_factory=list)
     sfx: list[SfxCue] = Field(default_factory=list)
+    director: list[DirectorCue] = Field(default_factory=list)
+    timeline_start_sec: float = 0.0
+    timeline_end_sec: float = 0.0
+    overlap_sec: float = 0.0
+    dead_air_sec: float = 0.0
 
 
 class RunSummary(BaseModel):
@@ -66,6 +72,7 @@ class RunSummary(BaseModel):
     title: str
     provider: str
     aspect_ratio: str = "16:9"
+    template: str = "split_stage_9x16"
     bgm: str | None = None
     default_bg: str | None = None
     total_shots: int
@@ -190,6 +197,7 @@ class PipelineRunner:
             stage=shot.stage,
             props=shot.props,
             sfx=shot.sfx,
+            director=shot.director,
         )
         return shot_idx, artifact
 
@@ -206,6 +214,27 @@ class PipelineRunner:
         results = await asyncio.gather(*tasks)
         results.sort(key=lambda item: item[0])
         artifacts = [art for _, art in results]
+
+        # 计算确定性时间轴（支持 overlap 抢话提前切入与 dead_air 冷场留白）
+        cursor = 0.0
+        prev_duration = 0.0
+        for idx, art in enumerate(artifacts):
+            overlap_sec = 0.0
+            dead_air_sec = 0.0
+            for cue in art.director:
+                if cue.type == "overlap" and idx > 0:
+                    req_ov = cue.sec if cue.sec > 0 else 0.25
+                    overlap_sec = max(overlap_sec, min(req_ov, prev_duration * 0.6))
+                elif cue.type == "dead_air":
+                    dead_air_sec += cue.sec if cue.sec > 0 else 0.8
+            start_sec = max(0.0, cursor - overlap_sec)
+            end_sec = start_sec + art.duration_sec
+            art.overlap_sec = round(overlap_sec, 3)
+            art.dead_air_sec = round(dead_air_sec, 3)
+            art.timeline_start_sec = round(start_sec, 3)
+            art.timeline_end_sec = round(end_sec, 3)
+            cursor = end_sec + art.pause_after + dead_air_sec
+            prev_duration = art.duration_sec
 
         cached_count = sum(1 for a in artifacts if a.cached)
         generated_count = len(artifacts) - cached_count
@@ -225,7 +254,10 @@ class PipelineRunner:
         ]
 
         has_stage_2d = any(a.visual_mode == VisualMode.STAGE_2D for a in artifacts)
-        aspect_ratio = "9:16" if (has_stage_2d and script.aspect_ratio == "16:9") else script.aspect_ratio
+        if script.template == "galgame_16x9":
+            aspect_ratio = "16:9"
+        else:
+            aspect_ratio = "9:16" if (has_stage_2d and script.aspect_ratio == "16:9") else script.aspect_ratio
 
         proj_out = self._resolve_path(self.settings.pipeline.output_dir) / script.project_id
         proj_out.mkdir(parents=True, exist_ok=True)
@@ -236,6 +268,7 @@ class PipelineRunner:
             title=script.title,
             provider=self.provider.name,
             aspect_ratio=aspect_ratio,
+            template=script.template,
             bgm=script.bgm,
             default_bg=script.default_bg,
             total_shots=len(artifacts),

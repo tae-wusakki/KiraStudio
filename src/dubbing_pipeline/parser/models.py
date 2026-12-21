@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -64,6 +64,16 @@ class PropItem(BaseModel):
     at_sec: float = Field(default=0.0, ge=0.0)
 
 
+class DirectorCue(BaseModel):
+    """Director DSL 首批导演原语：推近特写 / 抢话叠入 / 冷场留白。"""
+
+    type: Literal["close_up", "overlap", "dead_air"]
+    target: str | None = Field(default=None, description="left / right / center / auto")
+    zoom: float = Field(default=1.22, ge=1.0, le=2.0, description="close_up 放大倍率")
+    sec: float = Field(default=0.0, ge=0.0, le=5.0, description="overlap 提前秒数或 dead_air 留白秒数")
+    effect: str | None = Field(default=None, description="可选氛围效果，如 sweat_drop / crow")
+
+
 class SfxCue(BaseModel):
     """V2 综艺音效踩点。"""
 
@@ -98,6 +108,28 @@ class Shot(BaseModel):
     stage: StageLayout | None = Field(default=None, description="双人/多人同框站位配置")
     props: list[PropItem] = Field(default_factory=list, description="下半屏贴纸道具列表")
     sfx: list[SfxCue] = Field(default_factory=list, description="音效踩点列表")
+    director: list[DirectorCue] = Field(default_factory=list, description="Director DSL 导演原语列表")
+
+    @field_validator("director", mode="before")
+    @classmethod
+    def _normalize_director(cls, v: Any) -> Any:
+        if not v:
+            return []
+        defaults = {
+            "close_up": {"type": "close_up", "zoom": 1.22},
+            "overlap": {"type": "overlap", "sec": 0.25},
+            "dead_air": {"type": "dead_air", "sec": 0.8},
+        }
+        out = []
+        for item in v:
+            if isinstance(item, str):
+                key = item.strip().lower()
+                if key not in defaults:
+                    raise ValueError(f"Unsupported director cue shorthand: '{item}'")
+                out.append(dict(defaults[key]))
+            else:
+                out.append(item)
+        return out
 
     @field_validator("shot_id", "character", "text", mode="before")
     @classmethod
@@ -126,9 +158,19 @@ class ScriptDocument(BaseModel):
     project_id: str = Field(..., min_length=1, pattern=r"^[A-Za-z0-9_\-]+$")
     default_pause_after: float = Field(default=0.35, ge=0.0, le=10.0)
     aspect_ratio: str = Field(default="16:9")
+    template: str = Field(default="split_stage_9x16", description="舞台模板 ID")
     bgm: str | None = Field(default=None)
     default_bg: str | None = Field(default=None)
     shots: list[Shot] = Field(..., min_length=1)
+
+    @field_validator("template", mode="before")
+    @classmethod
+    def _validate_template(cls, v: Any) -> str:
+        val = str(v or "split_stage_9x16").strip()
+        allowed = {"split_stage_9x16", "galgame_16x9", "chat_group_9x16", "hybrid_i2v"}
+        if val not in allowed:
+            raise ValueError(f"Unsupported template '{val}' (allowed: {sorted(allowed)})")
+        return val
 
     @field_validator("shots")
     @classmethod

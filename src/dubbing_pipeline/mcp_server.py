@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from dubbing_pipeline.director_agent import enrich_dialogue_to_script, script_to_yaml
 from dubbing_pipeline.packs import load_pack
 from dubbing_pipeline.parser import load_characters, load_script, load_settings
 from dubbing_pipeline.pipeline.runner import PipelineRunner, create_tts_provider
@@ -73,6 +74,20 @@ TOOLS: list[dict[str, Any]] = [
                 "manifest_path": {"type": "string"},
             },
             "required": ["manifest_path"],
+        },
+    },
+    {
+        "name": "direct_script",
+        "description": "Enrich plain dialogue text with emotions, language tags, Director DSL cues, and optional I2V shots.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "raw_dialogue": {"type": "string"},
+                "template": {"type": "string", "default": "split_stage_9x16"},
+                "project_id": {"type": "string", "default": "directed_ep"},
+                "out_yaml": {"type": "string"},
+            },
+            "required": ["raw_dialogue"],
         },
     },
 ]
@@ -216,6 +231,26 @@ def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, A
                 "python stage-renderer/scripts/export_fcpxml.py",
                 "python stage-renderer/scripts/import_to_resolve.py",
             ],
+        }
+
+    if name == "direct_script":
+        doc = enrich_dialogue_to_script(
+            raw_dialogue=str(args["raw_dialogue"]),
+            template=str(args.get("template", "split_stage_9x16")),
+            project_id=str(args.get("project_id", "directed_ep")),
+        )
+        yaml_text = script_to_yaml(doc)
+        out_yaml = args.get("out_yaml")
+        if out_yaml:
+            p = Path(out_yaml)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(yaml_text, encoding="utf-8")
+        return {
+            "project_id": doc.project_id,
+            "template": doc.template,
+            "shot_count": len(doc.shots),
+            "out_yaml": str(out_yaml) if out_yaml else None,
+            "yaml": yaml_text,
         }
 
     raise ValueError(f"Unknown tool: {name}")

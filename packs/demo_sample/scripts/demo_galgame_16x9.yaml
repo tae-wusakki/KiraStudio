@@ -1,0 +1,83 @@
+title: "Galgame 16:9 & Director DSL Demo"
+project_id: "demo_galgame_16x9"
+template: "galgame_16x9"
+aspect_ratio: "16:9"
+default_pause_after: 0.35
+default_bg: "assets/bg/bg_studio.png"
+
+shots:
+  - shot_id: "S01"
+    character: "sora"
+    emotion: "neutral"
+    lang: "zh"
+    text: "黄昏的排练室很安静，我们把新模板跑一遍。"
+    visual_mode: "stage_2d"
+    stage:
+      left:
+        character: "sora"
+        emotion: "neutral"
+        speaking: true
+      right:
+        character: "hana"
+        emotion: "happy"
+        speaking: false
+
+  - shot_id: "S02"
+    character: "hana"
+    emotion: "surprised"
+    lang: "zh"
+    text: "等等！刚才那句台词是不是太严肃了一点？"
+    visual_mode: "stage_2d"
+    director:
+      - type: "overlap"
+        sec: 0.25
+      - type: "close_up"
+        target: "right"
+        zoom: 1.24
+    stage:
+      left:
+        character: "sora"
+        emotion: "neutral"
+        speaking: false
+      right:
+        character: "hana"
+        emotion: "surprised"
+        speaking: true
+
+  - shot_id: "S03"
+    character: "sora"
+    emotion: "sigh"
+    lang: "zh"
+    text: "……好像确实有点。"
+    visual_mode: "stage_2d"
+    director:
+      - type: "dead_air"
+        sec: 0.8
+        effect: "sweat_drop"
+    stage:
+      left:
+        character: "sora"
+        emotion: "sigh"
+        speaking: true
+      right:
+        character: "hana"
+        emotion: "happy"
+        speaking: false
+
+  - shot_id: "S04"
+    character: "hana"
+    emotion: "happy"
+    lang: "ja"
+    text: "じゃあ、コーヒーを飲みながら作戦会議にしよう！"
+    visual_mode: "comfy_i2v"
+    motion_prompt: "warm sunset studio room, gentle dust motes drifting across window light, slow camera push-in"
+    use_upscale: false
+    stage:
+      left:
+        character: "sora"
+        emotion: "happy"
+        speaking: false
+      right:
+        character: "hana"
+        emotion: "happy"
+        speaking: true
