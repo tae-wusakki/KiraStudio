@@ -14,6 +14,7 @@
       --muted: #98a4bc;
       --accent: #6c8cff;
       --accent-2: #4cc9a6;
+      --accent-3: #ff8f5c;
       --warn: #f0b45a;
       --danger: #e56b73;
       --shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
@@ -27,6 +28,7 @@
       --muted: #5c6880;
       --accent: #3f63e0;
       --accent-2: #1d9a77;
+      --accent-3: #d96432;
       --warn: #b77716;
       --danger: #c7414b;
       --shadow: 0 8px 22px rgba(24, 34, 52, 0.08);
@@ -46,20 +48,21 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
-      padding: 14px 24px;
+      gap: 12px;
+      padding: 12px 20px;
       background: var(--panel);
       border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
     }
-    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand { display: flex; align-items: center; gap: 10px; }
     .logo {
       width: 34px; height: 34px; border-radius: 10px;
       background: linear-gradient(135deg, var(--accent), var(--accent-2));
       display: grid; place-items: center; font-weight: 800; color: #fff; font-size: 16px;
     }
-    .brand h1 { margin: 0; font-size: 18px; letter-spacing: 0.2px; }
+    .brand h1 { margin: 0; font-size: 17px; letter-spacing: 0.2px; }
     .brand small { color: var(--muted); display: block; font-size: 12px; }
-    .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     select, input, textarea, button {
       font: inherit;
       color: var(--text);
@@ -67,10 +70,10 @@
       border: 1px solid var(--border);
       background: var(--panel-2);
     }
-    select, input { padding: 7px 10px; font-size: 13px; }
+    select, input { padding: 6px 9px; font-size: 12px; }
     button {
-      padding: 8px 13px;
-      font-size: 13px;
+      padding: 7px 11px;
+      font-size: 12px;
       font-weight: 600;
       cursor: pointer;
       transition: transform 0.08s ease, border-color 0.15s ease, opacity 0.15s ease;
@@ -79,33 +82,34 @@
     button:active { transform: translateY(1px); }
     .btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
     .btn-accent { background: var(--accent-2); color: #fff; border-color: var(--accent-2); }
+    .btn-resolve { background: var(--accent-3); color: #fff; border-color: var(--accent-3); }
     .btn-danger { color: var(--danger); }
     .btn-sm { padding: 5px 9px; font-size: 12px; }
     main {
       display: grid;
-      grid-template-columns: 300px 1fr;
-      gap: 20px;
+      grid-template-columns: 290px 1fr;
+      gap: 18px;
       max-width: 1440px;
       margin: 0 auto;
-      padding: 20px 24px 48px;
+      padding: 18px 20px 44px;
     }
-    aside, .content { display: flex; flex-direction: column; gap: 16px; }
+    aside, .content { display: flex; flex-direction: column; gap: 14px; }
     .card {
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 14px;
-      padding: 16px;
+      padding: 14px 16px;
       box-shadow: var(--shadow);
     }
     .card h2 {
-      margin: 0 0 12px;
-      font-size: 14px;
+      margin: 0 0 10px;
+      font-size: 13px;
       color: var(--muted);
       font-weight: 700;
       letter-spacing: 0.4px;
       text-transform: uppercase;
     }
-    .kv { display: flex; justify-content: space-between; font-size: 13px; padding: 6px 0; border-bottom: 1px dashed var(--border); }
+    .kv { display: flex; justify-content: space-between; font-size: 13px; padding: 5px 0; border-bottom: 1px dashed var(--border); }
     .kv:last-child { border-bottom: none; }
     .badge {
       display: inline-flex; align-items: center; padding: 2px 8px;
@@ -114,48 +118,75 @@
     }
     .badge.green { background: rgba(76, 201, 166, 0.18); color: var(--accent-2); }
     .badge.warn { background: rgba(240, 180, 90, 0.18); color: var(--warn); }
+    .badge.danger { background: rgba(229, 107, 115, 0.18); color: var(--danger); }
     .char-item {
-      padding: 10px 12px;
+      padding: 9px 11px;
       background: var(--panel-2);
       border: 1px solid var(--border);
       border-radius: 10px;
       margin-bottom: 8px;
     }
     .char-item:last-child { margin-bottom: 0; }
-    .char-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; font-weight: 600; font-size: 14px; }
-    .char-meta { font-size: 12px; color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; }
-    .status-bar {
-      display: flex; align-items: center; justify-content: space-between; gap: 12px;
-      padding: 10px 14px; border-radius: 10px; background: var(--panel); border: 1px solid var(--border);
-      font-size: 13px;
+    .char-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; font-weight: 600; font-size: 13px; }
+    .char-meta { font-size: 11px; color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; }
+
+    /* Real-time progress panel */
+    .job-panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+      box-shadow: var(--shadow);
     }
-    .shot-list { display: flex; flex-direction: column; gap: 14px; }
+    .job-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; margin-bottom: 8px;
+    }
+    .progress-track {
+      width: 100%; height: 10px; border-radius: 999px; background: var(--panel-2);
+      overflow: hidden; border: 1px solid var(--border);
+    }
+    .progress-fill {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      transition: width 0.25s ease;
+    }
+    .progress-fill.failed { background: var(--danger); }
+    .job-detail { font-size: 12px; color: var(--muted); margin-top: 6px; display: flex; justify-content: space-between; }
+    details.job-logs { margin-top: 8px; font-size: 12px; color: var(--muted); }
+    details.job-logs pre {
+      margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--panel-2);
+      border: 1px solid var(--border); max-height: 160px; overflow: auto; white-space: pre-wrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
+    }
+
+    .shot-list { display: flex; flex-direction: column; gap: 12px; }
     .shot-card {
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 14px;
-      padding: 16px;
+      padding: 14px 16px;
       box-shadow: var(--shadow);
     }
     .shot-top {
-      display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; flex-wrap: wrap;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; flex-wrap: wrap;
     }
-    .shot-fields { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .shot-fields { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
     .shot-id {
-      font-weight: 800; font-size: 13px; padding: 4px 10px; border-radius: 8px;
+      font-weight: 800; font-size: 12px; padding: 4px 9px; border-radius: 8px;
       background: rgba(108, 140, 255, 0.16); color: var(--accent);
     }
     .shot-card textarea {
-      width: 100%; min-height: 62px; padding: 10px 12px; font-size: 14px; line-height: 1.5; resize: vertical;
-      margin-bottom: 10px;
+      width: 100%; min-height: 58px; padding: 9px 11px; font-size: 14px; line-height: 1.5; resize: vertical;
+      margin-bottom: 9px;
     }
     .shot-bottom {
-      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
     }
-    audio { height: 34px; width: 290px; max-width: 100%; }
+    audio { height: 32px; width: 280px; max-width: 100%; }
     .meta-note { font-size: 12px; color: var(--muted); }
-    .pause-input { width: 74px; }
-    @media (max-width: 960px) {
+    .pause-input { width: 68px; }
+    video { width: 100%; max-height: 360px; border-radius: 10px; background: #000; }
+    @media (max-width: 980px) {
       main { grid-template-columns: 1fr; }
     }
   </style>
@@ -172,12 +203,14 @@
     <div class="toolbar">
       <select id="scriptSelect" title="选择剧本"></select>
       <select id="providerSelect" title="选择 TTS Provider">
-        <option value="mock">Provider: mock（零成本预览）</option>
-        <option value="gpt_sovits">Provider: gpt_sovits（本地声线）</option>
+        <option value="mock">Provider: mock</option>
+        <option value="gpt_sovits">Provider: gpt_sovits</option>
       </select>
-      <button id="addShotBtn">+ 新增镜头</button>
+      <button id="addShotBtn">+ 镜头</button>
       <button id="saveBtn" class="btn-primary">保存剧本</button>
       <button id="runBtn" class="btn-accent">一键运行全集</button>
+      <button id="renderBtn" title="使用 Remotion 渲染预览视频">出预览视频</button>
+      <button id="resolveBtn" class="btn-resolve" title="导出 edit_bundle 并尝试导入 DaVinci Resolve">导出/铺进达芬奇</button>
       <button id="themeBtn" class="btn-sm" title="切换深浅主题">亮/暗</button>
     </div>
   </header>
@@ -188,6 +221,7 @@
         <h2>素材包信息</h2>
         <div class="kv"><span>Pack 名称</span><strong id="packName">-</strong></div>
         <div class="kv"><span>立绘模式</span><span class="badge" id="charMode">-</span></div>
+        <div class="kv"><span>舞台模板</span><span class="badge" id="templateName">split_stage_9x16</span></div>
         <div class="kv"><span>当前项目 ID</span><strong id="projectId">-</strong></div>
         <div class="kv"><span>画面比例</span><span id="aspectRatio">9:16</span></div>
         <div class="kv"><span>镜头总数</span><strong id="shotCount">0</strong></div>
@@ -199,18 +233,39 @@
       </section>
 
       <section class="card">
-        <h2>运行说明</h2>
+        <h2>工作台流程</h2>
         <p class="meta-note" style="margin:0; line-height:1.6;">
-          修改台词、角色、情绪、语种（<code>zh</code>/<code>ja</code>/<code>auto</code>）或停顿后，可单句点击「重生成」即时试听；点击「保存剧本」将校验并写回 YAML。
+          1) 改台词/语种（<code>zh</code>/<code>ja</code>/<code>auto</code>）并单句试听；<br/>
+          2) 点击「一键运行全集」生成真实进度音频与 manifest；<br/>
+          3) 一键「出预览视频」或「导出/铺进达芬奇」。
         </p>
       </section>
     </aside>
 
     <section class="content">
-      <div class="status-bar">
-        <span id="statusText">就绪</span>
-        <span class="badge green" id="healthBadge">API 正常</span>
+      <div class="job-panel">
+        <div class="job-head">
+          <strong id="stageText">就绪</strong>
+          <span class="badge green" id="healthBadge">0% · 空闲</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
+        <div class="job-detail">
+          <span id="statusText">等待操作</span>
+          <span id="pctText">0%</span>
+        </div>
+        <details class="job-logs" id="logDetails">
+          <summary>查看实时任务日志</summary>
+          <pre id="jobLogs">暂无日志</pre>
+        </details>
       </div>
+
+      <section class="card" id="videoCard" style="display:none;">
+        <h2>预览视频播放器</h2>
+        <video id="previewVideo" controls></video>
+      </section>
+
       <div class="shot-list" id="shotList"></div>
     </section>
   </main>
@@ -222,15 +277,24 @@
       script: null,
       characters: [],
       synthMeta: {},
+      pollTimer: null,
     };
 
     const $ = (id) => document.getElementById(id);
 
-    function setStatus(msg, ok = true) {
-      $("statusText").textContent = msg;
+    function setProgress(pct, stage, detail, badgeMode = "green", logs = null) {
+      const clamped = Math.max(0, Math.min(100, Number(pct || 0)));
+      $("progressFill").style.width = `${clamped}%`;
+      $("progressFill").className = "progress-fill" + (badgeMode === "danger" ? " failed" : "");
+      $("pctText").textContent = `${clamped.toFixed(0)}%`;
+      $("stageText").textContent = stage;
+      $("statusText").textContent = detail;
       const badge = $("healthBadge");
-      badge.textContent = ok ? "就绪" : "异常";
-      badge.className = "badge " + (ok ? "green" : "warn");
+      badge.textContent = badgeMode === "danger" ? "失败" : badgeMode === "warn" ? `${clamped.toFixed(0)}% · 运行中` : `${clamped.toFixed(0)}% · 就绪`;
+      badge.className = "badge " + badgeMode;
+      if (Array.isArray(logs)) {
+        $("jobLogs").textContent = logs.length ? logs.join("\n") : "暂无日志";
+      }
     }
 
     function escapeHtml(s) {
@@ -239,6 +303,41 @@
         .replaceAll("<", "&lt;")
         .replaceAll(">", "&gt;")
         .replaceAll('"', "&quot;");
+    }
+
+    function showPreviewVideo(url) {
+      if (!url) {
+        $("videoCard").style.display = "none";
+        return;
+      }
+      $("videoCard").style.display = "block";
+      $("previewVideo").src = url;
+    }
+
+    async function pollJob(jobId) {
+      if (state.pollTimer) clearInterval(state.pollTimer);
+      const tick = async () => {
+        try {
+          const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
+          if (!res.ok) return;
+          const job = await res.json();
+          const mode = job.status === "failed" ? "danger" : job.status === "succeeded" ? "green" : "warn";
+          setProgress(job.progress, job.stage, job.detail || job.error || "", mode, job.logs);
+          if (job.status === "succeeded" || job.status === "failed") {
+            clearInterval(state.pollTimer);
+            state.pollTimer = null;
+            if (job.result && job.result.video_url) {
+              showPreviewVideo(`${job.result.video_url}?t=${Date.now()}`);
+            }
+          }
+        } catch (err) {
+          clearInterval(state.pollTimer);
+          state.pollTimer = null;
+          setProgress(0, "轮询异常", err.message, "danger");
+        }
+      };
+      await tick();
+      state.pollTimer = setInterval(tick, 350);
     }
 
     async function loadState(scriptName = null) {
@@ -250,24 +349,31 @@
       state.scriptName = data.script_name;
       state.script = data.script;
       state.characters = data.characters;
+      showPreviewVideo(data.preview_video_url);
       renderAll();
-      setStatus(`已加载 ${data.pack.name} / ${data.script_name}（共 ${data.script.shots.length} 镜）`);
+      setProgress(
+        data.manifest_exists ? 100 : 0,
+        "已加载",
+        `${data.pack.name} / ${data.script_name}（共 ${data.script.shots.length} 镜）`,
+        "green"
+      );
     }
 
     function renderAll() {
       $("subtitle").textContent = `${state.pack.display_name} · ${state.script.title}`;
       $("packName").textContent = state.pack.name;
       $("charMode").textContent = state.pack.character_mode;
+      $("templateName").textContent = state.script.template || "split_stage_9x16";
       $("projectId").textContent = state.script.project_id;
       $("aspectRatio").textContent = state.script.aspect_ratio;
       $("shotCount").textContent = String(state.script.shots.length);
 
-      const sel = $("scriptSelect");
-      sel.innerHTML = state.pack.scripts
+      $("scriptSelect").innerHTML = state.pack.scripts
         .map((n) => `<option value="${escapeHtml(n)}" ${n === state.scriptName ? "selected" : ""}>${escapeHtml(n)}</option>`)
         .join("");
 
       $("charList").innerHTML = state.characters
+        .slice(0, 12)
         .map(
           (c) => `
           <div class="char-item">
@@ -334,7 +440,7 @@
               </div>
               <textarea data-field="text" placeholder="输入台词内容…">${escapeHtml(s.text)}</textarea>
               <div class="shot-bottom">
-                <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+                <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
                   ${audioHtml}
                   <span class="meta-note">${escapeHtml(metaText)}</span>
                 </div>
@@ -373,7 +479,7 @@
         });
         card.querySelector('[data-act="del"]').addEventListener("click", () => {
           if (state.script.shots.length <= 1) {
-            setStatus("至少保留 1 个镜头", false);
+            setProgress(0, "无法删除", "至少保留 1 个镜头", "danger");
             return;
           }
           state.script.shots.splice(idx, 1);
@@ -382,7 +488,7 @@
         card.querySelector('[data-act="synth"]').addEventListener("click", async () => {
           const shot = state.script.shots[idx];
           const provider = $("providerSelect").value;
-          setStatus(`正在为 ${shot.shot_id} 合成 (${provider})…`);
+          setProgress(25, "单句合成", `正在为 ${shot.shot_id} 合成 (${provider})…`, "warn");
           try {
             const res = await fetch(`/api/shots/${encodeURIComponent(shot.shot_id)}/synth`, {
               method: "POST",
@@ -402,9 +508,9 @@
             shot.audio_url = payload.audio_url;
             state.synthMeta[shot.shot_id] = payload;
             renderAll();
-            setStatus(`${shot.shot_id} 合成完成：${payload.model_profile} / ${payload.resolved_lang} / ${payload.elapsed_sec}s`);
+            setProgress(100, "单句完成", `${shot.shot_id} · ${payload.model_profile} / ${payload.resolved_lang} / ${payload.elapsed_sec}s`, "green");
           } catch (err) {
-            setStatus(`合成失败：${err.message}`, false);
+            setProgress(0, "单句失败", err.message, "danger");
           }
         });
       });
@@ -430,7 +536,7 @@
       renderAll();
     });
     $("saveBtn").addEventListener("click", async () => {
-      setStatus("正在校验并保存剧本…");
+      setProgress(40, "保存剧本", "正在校验并写回 YAML…", "warn");
       try {
         const res = await fetch("/api/script/save", {
           method: "POST",
@@ -457,29 +563,47 @@
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || "保存失败");
-        setStatus(`已保存 ${data.script_name}（共 ${data.shot_count} 镜）`);
+        setProgress(100, "保存成功", `已保存 ${data.script_name}（共 ${data.shot_count} 镜）`, "green");
       } catch (err) {
-        setStatus(`保存失败：${err.message}`, false);
+        setProgress(0, "保存失败", err.message, "danger");
       }
     });
     $("runBtn").addEventListener("click", async () => {
       const provider = $("providerSelect").value;
-      setStatus(`正在运行全集合成 (${provider})…`);
-      try {
-        const res = await fetch("/api/run", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ script_name: state.scriptName, provider }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "运行失败");
-        setStatus(`全集完成：${data.total_shots} 镜（新生成 ${data.generated} / 缓存 ${data.cached}），总长 ${data.total_audio_sec}s`);
-      } catch (err) {
-        setStatus(`运行失败：${err.message}`, false);
-      }
+      setProgress(5, "提交任务", `启动全集异步合成 (${provider})…`, "warn");
+      const res = await fetch("/api/run/async", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ script_name: state.scriptName, provider }),
+      });
+      const data = await res.json();
+      if (!res.ok) return setProgress(0, "启动失败", data.detail || "未知错误", "danger");
+      pollJob(data.job_id);
+    });
+    $("renderBtn").addEventListener("click", async () => {
+      setProgress(5, "提交任务", "启动 Remotion 预览渲染…", "warn");
+      const res = await fetch("/api/render/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ script_name: state.scriptName }),
+      });
+      const data = await res.json();
+      if (!res.ok) return setProgress(0, "启动失败", data.detail || "未知错误", "danger");
+      pollJob(data.job_id);
+    });
+    $("resolveBtn").addEventListener("click", async () => {
+      setProgress(5, "提交任务", "导出 edit_bundle 并尝试导入 DaVinci Resolve…", "warn");
+      const res = await fetch("/api/export/resolve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ script_name: state.scriptName, auto_import: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) return setProgress(0, "启动失败", data.detail || "未知错误", "danger");
+      pollJob(data.job_id);
     });
 
-    loadState().catch((err) => setStatus(`初始化失败：${err.message}`, false));
+    loadState().catch((err) => setProgress(0, "初始化失败", err.message, "danger"));
   </script>
 </body>
 </html>
