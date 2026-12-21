@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import os
+import wave
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from pydantic import BaseModel, Field
 
 from dubbing_pipeline.audio import compute_mouth_envelope, split_subtitle_chunks
@@ -124,35 +128,124 @@ class PipelineRunner:
         p = Path(rel_or_abs)
         return p if p.is_absolute() else (self.base_dir / p)
 
+    def _resolve_clip_path(self, rel_or_abs: str) -> Path:
+        p = Path(rel_or_abs)
+        if p.is_absolute():
+            return p
+        pack_dir = os.environ.get("KIRA_PACK_DIR")
+        if pack_dir:
+            cand = Path(pack_dir) / p
+            if cand.is_file():
+                return cand
+        return self.base_dir / p
+
+    @staticmethod
+    def _read_wav_mono_f32(path: Path) -> tuple[np.ndarray, int]:
+        with wave.open(str(path), "rb") as wf:
+            n_channels = wf.getnchannels()
+            sampwidth = wf.getsampwidth()
+            sr = wf.getframerate() or 32000
+            raw = wf.readframes(wf.getnframes())
+        if sampwidth == 2:
+            data = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+        elif sampwidth == 1:
+            data = (np.frombuffer(raw, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
+        elif sampwidth == 4:
+            data = np.frombuffer(raw, dtype=np.int32).astype(np.float32) / 2147483648.0
+        else:
+            raise ValueError(f"Unsupported WAV sample width {sampwidth} in {path}")
+        if n_channels > 1:
+            data = data.reshape(-1, n_channels).mean(axis=1)
+        return data, sr
+
+    @staticmethod
+    def _resample_linear(samples: np.ndarray, src_sr: int, dst_sr: int) -> np.ndarray:
+        if src_sr == dst_sr or len(samples) == 0:
+            return samples
+        dst_len = max(1, int(round(len(samples) * float(dst_sr) / float(src_sr))))
+        x_old = np.linspace(0.0, 1.0, num=len(samples), endpoint=False)
+        x_new = np.linspace(0.0, 1.0, num=dst_len, endpoint=False)
+        return np.interp(x_new, x_old, samples).astype(np.float32)
+
+    @staticmethod
+    def _probe_wav_duration_sec(path: Path) -> float:
+        with wave.open(str(path), "rb") as wf:
+            sr = wf.getframerate() or 32000
+            return round(wf.getnframes() / float(sr), 3)
+
+    def _splice_prefix_wav(self, prefix_path: Path, body_path: Path, gap_sec: float) -> tuple[Path, float, str]:
+        p_samples, p_sr = self._read_wav_mono_f32(prefix_path)
+        b_samples, b_sr = self._read_wav_mono_f32(body_path)
+        target_sr = b_sr or 32000
+        p_resampled = self._resample_linear(p_samples, p_sr, target_sr)
+        gap_n = max(0, int(round(gap_sec * target_sr)))
+        combined = np.concatenate(
+            [p_resampled, np.zeros(gap_n, dtype=np.float32), b_samples]
+        )
+        pcm16 = (np.clip(combined, -1.0, 1.0) * 32767.0).astype(np.int16)
+        sig = hashlib.sha1(
+            f"{prefix_path.resolve()}:{prefix_path.stat().st_mtime_ns}:{body_path.resolve()}:{body_path.stat().st_mtime_ns}:{gap_sec:.3f}".encode(
+                "utf-8"
+            )
+        ).hexdigest()[:16]
+        out_path = self.cache.cache_dir / f"spliced_{sig}.wav"
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        with wave.open(str(out_path), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(target_sr)
+            wf.writeframes(pcm16.tobytes())
+        return out_path, round(len(pcm16) / float(target_sr), 3), f"spliced_{sig}"
+
     async def _process_shot(self, shot_idx: int, script: ScriptDocument) -> tuple[int, ShotArtifact]:
         shot = script.shots[shot_idx]
         char_cfg = self.characters.get_character(shot.character)
         audio_format = str(char_cfg.extra_params.get("format", "wav"))
 
-        tts_text = shot.text.replace("/", "")
-        req = TTSRequest(
-            shot_id=shot.shot_id,
-            character=shot.character,
-            voice_id=char_cfg.voice_id,
-            text=tts_text,
-            emotion=shot.emotion,
-            lang=shot.lang,
-            speed=shot.speed or char_cfg.default_speed,
-            audio_format=audio_format,
-            extra_params=char_cfg.extra_params,
-        )
-
-        hit = self.cache.get(self.provider.name, req)
-        if hit is not None:
-            apath, meta = hit
-            cache_key = meta["cache_key"]
-            duration_sec = float(meta.get("duration_sec", 0.0))
+        if shot.audio_override:
+            override_path = self._resolve_clip_path(shot.audio_override)
+            if not override_path.is_file():
+                raise FileNotFoundError(f"audio_override WAV not found for {shot.shot_id}: {override_path}")
+            apath = override_path
+            duration_sec = self._probe_wav_duration_sec(override_path)
+            cache_key = "override_" + hashlib.sha1(
+                f"{override_path.resolve()}:{override_path.stat().st_mtime_ns}".encode("utf-8")
+            ).hexdigest()[:16]
             cached = True
         else:
-            result = await self.provider.synthesize(req)
-            cache_key, apath, meta = self.cache.put(self.provider.name, req, result)
-            duration_sec = float(meta.get("duration_sec", 0.0))
-            cached = False
+            tts_text = (shot.tts_text or shot.text).replace("/", "")
+            req = TTSRequest(
+                shot_id=shot.shot_id,
+                character=shot.character,
+                voice_id=char_cfg.voice_id,
+                text=tts_text,
+                emotion=shot.emotion,
+                lang=shot.lang,
+                speed=shot.speed or char_cfg.default_speed,
+                audio_format=audio_format,
+                extra_params=char_cfg.extra_params,
+            )
+
+            hit = self.cache.get(self.provider.name, req)
+            if hit is not None:
+                apath, meta = hit
+                cache_key = meta["cache_key"]
+                duration_sec = float(meta.get("duration_sec", 0.0))
+                cached = True
+            else:
+                result = await self.provider.synthesize(req)
+                cache_key, apath, meta = self.cache.put(self.provider.name, req, result)
+                duration_sec = float(meta.get("duration_sec", 0.0))
+                cached = False
+
+            if shot.prefix_audio:
+                prefix_path = self._resolve_clip_path(shot.prefix_audio)
+                if not prefix_path.is_file():
+                    raise FileNotFoundError(f"prefix_audio WAV not found for {shot.shot_id}: {prefix_path}")
+                apath, duration_sec, splice_key = self._splice_prefix_wav(
+                    prefix_path, apath, shot.prefix_gap_sec
+                )
+                cache_key = f"{cache_key}_{splice_key}"
 
         mouth_envelope = compute_mouth_envelope(apath, fps=30)
         subtitle_chunks = split_subtitle_chunks(shot.text, duration_sec)
