@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
 
+from dubbing_pipeline.mcp_server import collect_doctor_report
 from dubbing_pipeline.packs import load_pack
 from dubbing_pipeline.parser import load_script
 from dubbing_pipeline.pipeline import run_pipeline_sync
@@ -69,6 +71,18 @@ def _cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_doctor(args: argparse.Namespace) -> int:
+    report = collect_doctor_report(pack_dir=args.pack)
+    if args.json:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        print(f"Python: {report['python']['version']} ({report['python']['executable']})")
+        print(f"Tools: {report['tools']}")
+        print(f"Services: {report['services']}")
+        print(f"Pack: {report['pack']}")
+    return 0 if report["pack"].get("valid") else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="dubpipe", description="二创动画配音与粗剪自动化流水线 CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -91,6 +105,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--base-dir", default=".", help="项目根目录")
     p_run.add_argument("--output-dir", default=None, help="覆盖输出目录")
     p_run.set_defaults(func=_cmd_run)
+
+    p_doc = sub.add_parser("doctor", help="输出运行环境与素材包体检报告")
+    p_doc.add_argument("--pack", default="packs/demo_sample", help="待检测素材包目录")
+    p_doc.add_argument("--json", action="store_true", help="输出结构化 JSON")
+    p_doc.set_defaults(func=_cmd_doctor)
     return parser
 
 

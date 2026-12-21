@@ -1,0 +1,49 @@
+title: "Static PNG Sprite Mode Demo"
+project_id: "demo_png_sprites"
+aspect_ratio: "9:16"
+default_pause_after: 0.3
+default_bg: "assets/bg/bg_studio.png"
+
+shots:
+  - shot_id: "S01"
+    character: "sora"
+    emotion: "neutral"
+    lang: "zh"
+    text: "这套剧本演示无需 Live2D 模型的纯静态 PNG 差分模式。"
+    visual_mode: "stage_2d"
+    stage:
+      left:
+        character: "sora"
+        emotion: "neutral"
+        speaking: true
+        image: "assets/chars/sora_open.png"
+      right:
+        character: "hana"
+        emotion: "neutral"
+        speaking: false
+        image: "assets/chars/hana_closed.png"
+
+  - shot_id: "S02"
+    character: "hana"
+    emotion: "happy"
+    lang: "zh"
+    text: "只要准备 closed、mid、open 三张透明立绘，就能跟着音量包络张嘴。"
+    visual_mode: "stage_2d"
+    stage:
+      left:
+        character: "sora"
+        emotion: "neutral"
+        speaking: false
+        image: "assets/chars/sora_closed.png"
+      right:
+        character: "hana"
+        emotion: "happy"
+        speaking: true
+        image: "assets/chars/hana_open.png"
+    props:
+      - id: "coffee_cup"
+        image: "assets/props/prop_coffee.png"
+        slot: "center"
+        style: "sticker"
+        anim: "spring_pop"
+        at_sec: 0.15

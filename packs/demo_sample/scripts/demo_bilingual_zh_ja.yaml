@@ -1,0 +1,70 @@
+title: "Bilingual ZH/JA Mini Theater"
+project_id: "demo_bilingual_zh_ja"
+aspect_ratio: "9:16"
+default_pause_after: 0.35
+default_bg: "assets/bg/bg_studio.png"
+
+shots:
+  - shot_id: "S01"
+    character: "sora"
+    emotion: "neutral"
+    lang: "zh"
+    text: "今天我们试试中日语交替吐槽的节奏。"
+    visual_mode: "stage_2d"
+    stage:
+      left:
+        character: "sora"
+        emotion: "neutral"
+        speaking: true
+      right:
+        character: "hana"
+        emotion: "happy"
+        speaking: false
+
+  - shot_id: "S02"
+    character: "hana"
+    emotion: "happy"
+    lang: "ja"
+    text: "いいね、まずはテンポよく始めよう。"
+    visual_mode: "stage_2d"
+    stage:
+      left:
+        character: "sora"
+        emotion: "neutral"
+        speaking: false
+      right:
+        character: "hana"
+        emotion: "happy"
+        speaking: true
+
+  - shot_id: "S03"
+    character: "sora"
+    emotion: "surprised"
+    lang: "auto"
+    text: "等等，台本里怎么突然多了一句日文？"
+    visual_mode: "stage_2d"
+    stage:
+      left:
+        character: "sora"
+        emotion: "surprised"
+        speaking: true
+      right:
+        character: "hana"
+        emotion: "happy"
+        speaking: false
+
+  - shot_id: "S04"
+    character: "hana"
+    emotion: "shy"
+    lang: "auto"
+    text: "まあまあ、細かいことは気にしないで。"
+    visual_mode: "stage_2d"
+    stage:
+      left:
+        character: "sora"
+        emotion: "surprised"
+        speaking: false
+      right:
+        character: "hana"
+        emotion: "shy"
+        speaking: true

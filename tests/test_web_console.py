@@ -21,6 +21,7 @@ def test_web_console_full_api_flow(tmp_path: Path) -> None:
     pack_dir = _copy_demo_pack(tmp_path)
     app = create_app(
         pack_dir=pack_dir,
+        script_path=pack_dir / "scripts" / "demo_manzai.yaml",
         settings_path=REPO_ROOT / "configs" / "settings.yaml",
         base_dir=tmp_path,
     )

@@ -1,0 +1,285 @@
+from __future__ import annotations
+
+import asyncio
+import importlib.util
+import json
+import os
+import shutil
+import socket
+import sys
+from pathlib import Path
+from typing import Any
+
+from dubbing_pipeline.packs import load_pack
+from dubbing_pipeline.parser import load_characters, load_script, load_settings
+from dubbing_pipeline.pipeline.runner import PipelineRunner, create_tts_provider
+from dubbing_pipeline.providers import TTSRequest
+from dubbing_pipeline.providers.gpt_sovits import detect_text_lang
+
+TOOLS: list[dict[str, Any]] = [
+    {
+        "name": "list_pack_assets",
+        "description": "List characters, scripts, and assets inside a KiraStudio pack directory.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"pack_dir": {"type": "string", "default": "packs/demo_sample"}},
+        },
+    },
+    {
+        "name": "validate_script",
+        "description": "Validate a YAML or Markdown KiraStudio script and return shot metadata.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"script_path": {"type": "string"}},
+            "required": ["script_path"],
+        },
+    },
+    {
+        "name": "synth_line",
+        "description": "Synthesize a single dialogue line with mock or local gpt_sovits provider.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "text": {"type": "string"},
+                "character": {"type": "string"},
+                "provider": {"type": "string", "default": "mock"},
+                "lang": {"type": "string", "default": "auto"},
+                "pack_dir": {"type": "string", "default": "packs/demo_sample"},
+                "out_wav": {"type": "string"},
+            },
+            "required": ["text", "character"],
+        },
+    },
+    {
+        "name": "render_preview",
+        "description": "Run pipeline to generate audio files, 30fps mouth envelopes, and manifest.json.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "script_path": {"type": "string"},
+                "pack_dir": {"type": "string", "default": "packs/demo_sample"},
+                "provider": {"type": "string", "default": "mock"},
+                "output_dir": {"type": "string", "default": "output"},
+            },
+            "required": ["script_path"],
+        },
+    },
+    {
+        "name": "export_resolve",
+        "description": "Export Resolve-ready edit bundle metadata pointer for an existing manifest.json.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "manifest_path": {"type": "string"},
+            },
+            "required": ["manifest_path"],
+        },
+    },
+]
+
+
+def _check_port(host: str, port: int, timeout: float = 0.4) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def collect_doctor_report(pack_dir: str | Path = "packs/demo_sample") -> dict[str, Any]:
+    pack_path = Path(pack_dir)
+    pack_status: dict[str, Any] = {"path": str(pack_path), "valid": False}
+    try:
+        root, cfg = load_pack(pack_path)
+        scripts_dir = root / "scripts"
+        pack_status = {
+            "path": str(pack_path),
+            "valid": True,
+            "name": cfg.name,
+            "character_mode": cfg.character_mode,
+            "scripts_count": len(list(scripts_dir.glob("*.yaml"))) if scripts_dir.is_dir() else 0,
+            "characters_exists": cfg.resolve_characters_path(root).is_file(),
+            "assets_exists": cfg.resolve_assets_dir(root).is_dir(),
+        }
+    except Exception as exc:
+        pack_status["error"] = str(exc)
+
+    return {
+        "python": {
+            "version": sys.version.split()[0],
+            "executable": Path(sys.executable).name,
+        },
+        "tools": {
+            "ffmpeg": bool(shutil.which("ffmpeg")),
+            "ffprobe": bool(shutil.which("ffprobe")),
+            "nvidia_smi": bool(shutil.which("nvidia-smi")),
+        },
+        "packages": {
+            name: bool(importlib.util.find_spec(name))
+            for name in ("fastapi", "uvicorn", "httpx", "pydantic", "yaml", "PIL", "numpy", "jieba")
+        },
+        "services": {
+            "gpt_sovits_9880": _check_port("127.0.0.1", 9880),
+        },
+        "pack": pack_status,
+    }
+
+
+def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
+    args = arguments or {}
+    if name == "list_pack_assets":
+        pack_root, cfg = load_pack(args.get("pack_dir", "packs/demo_sample"))
+        chars = load_characters(cfg.resolve_characters_path(pack_root))
+        scripts_dir = pack_root / "scripts"
+        assets_dir = cfg.resolve_assets_dir(pack_root)
+        return {
+            "pack": cfg.name,
+            "character_mode": cfg.character_mode,
+            "characters": sorted(chars.characters.keys()),
+            "scripts": sorted(p.name for p in scripts_dir.glob("*.yaml")) if scripts_dir.is_dir() else [],
+            "assets_count": sum(1 for p in assets_dir.rglob("*") if p.is_file()) if assets_dir.is_dir() else 0,
+        }
+
+    if name == "validate_script":
+        doc = load_script(args["script_path"])
+        return {
+            "valid": True,
+            "title": doc.title,
+            "project_id": doc.project_id,
+            "shot_count": len(doc.shots),
+            "langs": [s.lang or "auto" for s in doc.shots],
+        }
+
+    if name == "synth_line":
+        pack_root, cfg = load_pack(args.get("pack_dir", "packs/demo_sample"))
+        os.environ.setdefault("KIRA_PACK_DIR", str(pack_root))
+        os.environ.setdefault("GPT_SOVITS_VOICE_REFS", str(cfg.resolve_voice_refs_path(pack_root)))
+        settings = load_settings("configs/settings.yaml") if Path("configs/settings.yaml").is_file() else load_settings(pack_root.parents[1] / "configs" / "settings.yaml")
+        provider_name = str(args.get("provider", "mock"))
+        provider = create_tts_provider(provider_name, settings)
+        text = str(args["text"])
+        lang = detect_text_lang(text, explicit_lang=str(args.get("lang", "auto")))
+        req = TTSRequest(
+            shot_id="MCP01",
+            character=str(args["character"]),
+            voice_id=str(args["character"]),
+            text=text,
+            lang=lang,
+            audio_format="wav",
+        )
+        res = asyncio.run(provider.synthesize(req))
+        out_path = Path(args.get("out_wav") or f"output/mcp_preview/{args['character']}.wav")
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(res.audio_bytes)
+        return {
+            "provider": provider_name,
+            "resolved_lang": lang,
+            "out_wav": str(out_path),
+            "duration_sec": res.duration_sec,
+            "sample_rate": res.sample_rate,
+            "bytes": len(res.audio_bytes),
+        }
+
+    if name == "render_preview":
+        pack_root, cfg = load_pack(args.get("pack_dir", "packs/demo_sample"))
+        repo_root = pack_root.parents[1] if len(pack_root.parents) >= 2 else Path.cwd()
+        settings_path = Path("configs/settings.yaml")
+        if not settings_path.is_file():
+            settings_path = repo_root / "configs" / "settings.yaml"
+        settings = load_settings(settings_path)
+        settings.pipeline.output_dir = str(args.get("output_dir", "output"))
+        chars = load_characters(cfg.resolve_characters_path(pack_root))
+        doc = load_script(args["script_path"])
+        provider = create_tts_provider(str(args.get("provider", "mock")), settings)
+        runner = PipelineRunner(settings=settings, characters=chars, provider=provider, base_dir=repo_root)
+        summary = asyncio.run(runner.run_document(doc))
+        return {
+            "project_id": summary.project_id,
+            "total_shots": summary.total_shots,
+            "generated": summary.generated,
+            "cached": summary.cached,
+            "total_audio_sec": round(summary.total_audio_sec, 3),
+            "manifest_path": str(summary.manifest_path),
+        }
+
+    if name == "export_resolve":
+        manifest_path = Path(args["manifest_path"])
+        if not manifest_path.is_file():
+            raise FileNotFoundError(f"Manifest not found: {manifest_path}")
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        return {
+            "status": "ready",
+            "project_id": data.get("project_id"),
+            "shot_count": len(data.get("shots") or []),
+            "next_commands": [
+                "python stage-renderer/scripts/export_edit_bundle.py",
+                "python stage-renderer/scripts/export_fcpxml.py",
+                "python stage-renderer/scripts/import_to_resolve.py",
+            ],
+        }
+
+    raise ValueError(f"Unknown tool: {name}")
+
+
+def handle_rpc_request(req: dict[str, Any]) -> dict[str, Any]:
+    req_id = req.get("id")
+    method = req.get("method", "")
+    params = req.get("params") or {}
+
+    if method == "initialize":
+        return {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {
+                "protocolVersion": "2024-11-05",
+                "serverInfo": {"name": "kirastudio-mcp", "version": "0.1.0"},
+                "capabilities": {"tools": {}},
+            },
+        }
+    if method == "tools/list":
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS}}
+    if method == "tools/call":
+        tname = params.get("name", "")
+        targs = params.get("arguments") or {}
+        try:
+            payload = call_tool(tname, targs)
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}],
+                    "isError": False,
+                },
+            }
+        except Exception as exc:
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "content": [{"type": "text", "text": str(exc)}],
+                    "isError": True,
+                },
+            }
+
+    return {
+        "jsonrpc": "2.0",
+        "id": req_id,
+        "error": {"code": -32601, "message": f"Method not found: {method}"},
+    }
+
+
+def main() -> None:
+    for line in sys.stdin:
+        raw = line.strip()
+        if not raw:
+            continue
+        req = json.loads(raw)
+        if "id" not in req:
+            continue
+        resp = handle_rpc_request(req)
+        sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
+        sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    main()
