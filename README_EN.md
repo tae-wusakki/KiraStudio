@@ -1,6 +1,6 @@
 # KiraStudio
 
-**[简体中文](README.md) · English**
+**English | [简体中文](README.md)**
 
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Web%20Console-009688?logo=fastapi&logoColor=white)](src/dubbing_pipeline/web/app.py)
@@ -25,6 +25,26 @@ All IP-specific assets (characters, voice references, stickers, backgrounds) liv
     </td>
   </tr>
 </table>
+
+---
+
+## Why KiraStudio & Scope
+
+- **Specialized for dialogue-driven 9:16 split-stage shorts**: the upper stage handles high-fidelity 30fps Live2D / PNG mouth-synced dialogue, while the lower theater drives spring-animated props, stickers, and real photo cards — all hand-off ready for **DaVinci Resolve 19 ProRes 4444** lossless 1:1 timelines.
+- **Honest scope boundary**: KiraStudio does not try to generate full action movies from raw text prompts. Instead, it automates **85% of the repetitive dubbing, lip-sync, subtitling, and rough-cut assembly** for high-frequency character dialogue, manzai comedy, explainers, and mini-skits, while handing the final **15% creative polish** back to professional NLE software.
+
+## Multi-Template Extensibility & Roadmap
+
+By design, the **front-end pipeline (`YAML → dynamic multi-model TTS → 30fps lip-sync envelope → subtitles & timeline`) is 100% decoupled from the stage layout renderer**. Adding a new visual format only requires a new template — never rewriting the audio or timeline engine.
+
+| Template ID | Format | Use Case | Status |
+|---|---|---|---|
+| `split_stage_9x16` | 9:16 split stage | Manzai comedy, explainers, character dialogue shorts | Built-in |
+| `galgame_16x9` | 16:9 visual novel / AVG | Full-screen backdrop, fading character sprites, bottom translucent dialogue box | Planned |
+| `chat_group_9x16` | 9:16 chat group / social UI | Fast-paced group messaging and meme sticker skits | Planned |
+| `hybrid_i2v` | 3-layer hybrid production | Everyday Live2D dialogue paired with ComfyUI I2V climax cutaways | Planned |
+
+Next up is the **Director DSL** (`close_up`, `overlap`, `dead_air`) and a storyboard director Agent that enriches plain dialogue into runnable YAML scripts. Deep technical details live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ---
 

@@ -1,6 +1,6 @@
 # KiraStudio
 
-**English | [English](README_EN.md) · 简体中文**
+**[English](README_EN.md) | 简体中文**
 
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Web%20Console-009688?logo=fastapi&logoColor=white)](src/dubbing_pipeline/web/app.py)
@@ -23,6 +23,26 @@
     </td>
   </tr>
 </table>
+
+---
+
+## 定位与特化边界（Why KiraStudio & Scope）
+
+- **当前版本深度特化于对话驱动型 9:16 竖屏上下分屏剧场**：上半屏负责高还原 30fps Live2D / PNG 差分对话与精确口型同步，下半屏负责独立小剧场道具、贴纸与实拍图的弹簧动效编排，并支持通过 **DaVinci Resolve 19 ProRes 4444** 通道 1:1 无损接管。
+- **坦诚的适用边界**：KiraStudio 并不追求“端到端文生动作电影”，而是专注于把高频角色对话、漫才吐槽、科普讲解与小剧场制作中 **85% 的机械配音、口型对齐与粗剪铺轨劳动**打磨到稳定可复现的生产级，把最后 **15% 的艺术节奏与精调**无缝交回专业剪辑软件。
+
+## 多风格剧场可扩展架构与演进路线（Multi-Template Extensibility & Roadmap）
+
+KiraStudio 的架构核心是**前半段与后半段 100% 解耦**：前半段（`YAML 解析 → 动态多底模配音 → 30fps 口型包络 → 字幕断句与时间轴`）与后半段（舞台排版模板）完全独立，切换新形式只需新增舞台模板，无需重写配音与时间轴管线。
+
+| 模板 ID | 画幅与形态 | 适用场景 | 状态 |
+|---|---|---|---|
+| `split_stage_9x16` | 9:16 竖屏上下分屏 | 漫才吐槽 / 科普 / 角色对话小剧场 | 已内置 |
+| `galgame_16x9` | 16:9 横屏视觉小说 / AVG | 全屏场景 + 人物站位淡入淡出 + 底部半透明对话框（适配长篇严肃剧情） | 规划中 |
+| `chat_group_9x16` | 9:16 群聊气泡 / 社交界面 | 多角色消息刷屏与表情包整活剧场 | 规划中 |
+| `hybrid_i2v` | 三层混合制片 | 日常 Live2D 对话 + ComfyUI 图生视频高潮空镜混剪 | 规划中 |
+
+后续演进还将围绕 **Director DSL（导演原语）** 推进——例如 `close_up`（推近特写）、`overlap`（抢话提前切入）、`dead_air`（冷场留白气口）——并结合分镜导演 Agent 实现从纯文本台词到完整可执行 YAML 的半自动编排。完整工程解法与蓝图详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
 ---
 
