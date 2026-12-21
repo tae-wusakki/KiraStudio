@@ -4,6 +4,8 @@
 
 KiraStudio 是一套面向动漫二创、VTuber 与原创角色（OC）的本地优先自动化管线。所有角色资产、声线参考音频、贴纸与背景均通过可插拔的 `packs/<pack_name>/` 目录加载，引擎本体零版权依赖、零强制云端积分消耗。
 
+![KiraStudio Web Console Preview](docs/web_console_preview.png)
+
 ---
 
 ## 核心特性
