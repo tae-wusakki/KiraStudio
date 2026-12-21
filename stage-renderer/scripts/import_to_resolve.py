@@ -212,20 +212,22 @@ def main() -> int:
                 return max(0, min(req_dur_f - 1, avail - 1))
         return max(0, req_dur_f - 1)
 
-    # V1 Backgrounds
-    for b in bg_items:
+    # V1 Backgrounds (exact seamless coverage with zero frame gaps between adjacent clips)
+    for idx_b, b in enumerate(bg_items):
         p = resolve_bg_path(b)
         mp = clip_by_name.get(p.name)
         if not mp:
             print(f"ERROR: Missing BG clip in bin: {p.name}")
             return 1
-        dur_f = int(b["duration_frames"])
+        sf = int(b["start_frame"])
+        next_sf = int(bg_items[idx_b + 1]["start_frame"]) if idx_b + 1 < len(bg_items) else total_frames
+        exact_dur_f = max(int(b["duration_frames"]), next_sf - sf)
         media_pool.AppendToTimeline([{
             "mediaPoolItem": mp,
             "startFrame": 0,
-            "endFrame": clip_end_frame(mp, dur_f),
+            "endFrame": clip_end_frame(mp, exact_dur_f),
             "trackIndex": 1,
-            "recordFrame": base_frame + int(b["start_frame"]),
+            "recordFrame": base_frame + sf,
             "mediaType": 1,
         }])
 
@@ -361,6 +363,20 @@ def main() -> int:
     failures: list[str] = []
     if v_counts[1] != len(bg_items) or v_counts[1] == 0:
         failures.append(f"V1 count {v_counts[1]} != expected {len(bg_items)}")
+    else:
+        v1_items = sorted(timeline.GetItemListInTrack("video", 1) or [], key=lambda it: it.GetStart())
+        if v1_items[0].GetStart() != base_frame:
+            failures.append(f"V1 start frame {v1_items[0].GetStart()} != base_frame {base_frame}")
+        for prev_it, curr_it in zip(v1_items, v1_items[1:]):
+            gap = int(curr_it.GetStart()) - int(prev_it.GetEnd())
+            if gap != 0:
+                failures.append(
+                    f"V1 background gap/overlap of {gap}f between {prev_it.GetName()} (end={prev_it.GetEnd()}) and {curr_it.GetName()} (start={curr_it.GetStart()})"
+                )
+        if v1_items[-1].GetEnd() < base_frame + total_frames:
+            failures.append(
+                f"V1 tail {v1_items[-1].GetEnd()} < expected end {base_frame + total_frames}"
+            )
     if v_counts[2] != 1:
         failures.append(f"V2 count {v_counts[2]} != 1")
     if v_counts[3] != 1:

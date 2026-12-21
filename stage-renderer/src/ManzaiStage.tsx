@@ -97,6 +97,18 @@ export function buildTimeline(shots: ShotArtifact[]): {
   return { items, totalFrames: Math.max(30, cursor) };
 }
 
+function easeOutCubic(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return 1 - Math.pow(1 - c, 3);
+}
+
+interface CharTransition {
+  enterProgress: number; // 0 -> 1 on appear / character swap
+  focusProgress: number; // 0 (listening) -> 1 (speaking), smoothly interpolated
+  isExiting?: boolean;
+  exitProgress?: number; // 0 -> 1 on exit
+}
+
 const CharacterView: React.FC<{
   slot: StageSlot;
   side: "left" | "right" | "center";
@@ -106,9 +118,33 @@ const CharacterView: React.FC<{
   dynamicVideoSrc?: string | null;
   physicsPose?: CharPhysicsPose;
   splitMode?: boolean;
-}> = ({ slot, side, rms, localFrame, dynamicSrc, dynamicVideoSrc, physicsPose, splitMode }) => {
+  transition?: CharTransition;
+}> = ({
+  slot,
+  side,
+  rms,
+  localFrame,
+  dynamicSrc,
+  dynamicVideoSrc,
+  physicsPose,
+  splitMode,
+  transition,
+}) => {
   const bobY = slot.speaking && !dynamicSrc && !dynamicVideoSrc ? -Math.round(rms * 14) : 0;
-  const scaleBounce = slot.speaking ? 1 + rms * 0.022 : 0.98;
+  const focusT = transition ? transition.focusProgress : slot.speaking ? 1 : 0;
+  const enterT = transition ? transition.enterProgress : 1;
+  const exitT = transition?.isExiting ? transition.exitProgress ?? 0 : 0;
+  const sideDir = side === "left" ? -1 : side === "right" ? 1 : 0;
+
+  // Smooth speaker-focus scale & gentle lift instead of 1-frame snap
+  const focusScale = 0.975 + focusT * 0.035;
+  const focusLiftY = -focusT * 6;
+  const enterSlideX = sideDir * (1 - enterT) * 48;
+  const exitSlideX = transition?.isExiting ? sideDir * exitT * 36 : 0;
+  const enterScale = 0.95 + enterT * 0.05;
+  const opacity = transition?.isExiting ? Math.max(0, 1 - exitT) : enterT;
+
+  const scaleBounce = focusScale * enterScale * (slot.speaking ? 1 + rms * 0.02 : 1);
   const isDynamic = Boolean(dynamicSrc || dynamicVideoSrc);
   const isBaked = !isDynamic && BAKED_SPRITE_CHARS.has(slot.character) && !slot.image;
 
@@ -144,11 +180,15 @@ const CharacterView: React.FC<{
       : getCharacterSprite(slot.character, slot.emotion, rms, slot.speaking));
   const badge = !splitMode && !slot.speaking ? EMOTION_BADGE[slot.emotion] : undefined;
 
-  const dx = physicsPose?.dx ?? 0;
-  const dy = physicsPose?.dy ?? 0;
+  const dx = (physicsPose?.dx ?? 0) + enterSlideX + exitSlideX;
+  const dy = (physicsPose?.dy ?? 0) + focusLiftY;
   const angleDeg = physicsPose?.angleDeg ?? 0;
   const sx = (physicsPose?.scaleX ?? 1) * scaleBounce;
   const sy = (physicsPose?.scaleY ?? 1) * scaleBounce;
+
+  const brightness = 0.88 + focusT * 0.12;
+  const shadowAlpha = (0.19 + focusT * 0.10).toFixed(2);
+  const shadowBlur = Math.round(16 + focusT * 8);
 
   const posStyle: React.CSSProperties = splitMode
     ? { left: xPos, bottom: -68 + bobY }
@@ -161,14 +201,13 @@ const CharacterView: React.FC<{
         ...posStyle,
         width: boxW,
         height: boxH,
+        opacity,
         transform: `translate(${dx}px, ${dy}px) rotate(${angleDeg}deg) scale(${sx}, ${sy})`,
         transformOrigin: "bottom center",
         display: "flex",
         justifyContent: "center",
         alignItems: "flex-end",
-        filter: slot.speaking
-          ? "drop-shadow(0 12px 24px rgba(0,0,0,0.28))"
-          : "brightness(0.89) drop-shadow(0 8px 16px rgba(0,0,0,0.20))",
+        filter: `brightness(${brightness.toFixed(3)}) drop-shadow(0 10px ${shadowBlur}px rgba(0,0,0,${shadowAlpha}))`,
       }}
     >
       {dynamicVideoSrc ? (
@@ -644,14 +683,69 @@ export const ManzaiStage: React.FC<{ manifest: ManifestData }> = ({ manifest }) 
     [isSplitStage, items, totalFrames]
   );
 
-  // 定位当前帧所属镜头
-  const activeItem =
-    items.find((it) => frame >= it.startFrame && frame < it.startFrame + it.durationFrames) ||
-    items[items.length - 1];
+  // 定位当前帧所属镜头与上一镜头（用于计算人物进退场和说话焦点缓动）
+  const activeIdx = Math.max(
+    0,
+    items.findIndex((it) => frame >= it.startFrame && frame < it.startFrame + it.durationFrames)
+  );
+  const activeItem = items[activeIdx] || items[items.length - 1];
+  const prevItem = activeIdx > 0 ? items[activeIdx - 1] : null;
 
   const shot = activeItem.shot;
   const localFrame = Math.max(0, frame - activeItem.startFrame);
   const localSec = localFrame / fps;
+
+  const computeTransition = (side: "left" | "right" | "center"): {
+    curr?: CharTransition;
+    exitingSlot?: StageSlot;
+    exitTransition?: CharTransition;
+  } => {
+    const currSlot = shot.stage?.[side];
+    const prevSlot = prevItem?.shot.stage?.[side];
+    const ENTER_FRAMES = 10;
+    const EXIT_FRAMES = 8;
+    const FOCUS_FRAMES = 8;
+
+    let curr: CharTransition | undefined;
+    if (currSlot) {
+      const hasExplicitSlide =
+        currSlot.action === "slide_in_left" || currSlot.action === "slide_in_right";
+      const isEntering = !prevSlot || prevSlot.character !== currSlot.character;
+      const enterProgress =
+        isEntering && !hasExplicitSlide ? easeOutCubic(localFrame / ENTER_FRAMES) : 1;
+
+      const currSpk = Boolean(currSlot.speaking);
+      const prevSpk =
+        prevSlot && prevSlot.character === currSlot.character ? Boolean(prevSlot.speaking) : false;
+      const focusProgress =
+        currSpk === prevSpk
+          ? currSpk
+            ? 1
+            : 0
+          : currSpk
+          ? easeOutCubic(localFrame / FOCUS_FRAMES)
+          : 1 - easeOutCubic(localFrame / FOCUS_FRAMES);
+      curr = { enterProgress, focusProgress };
+    }
+
+    let exitingSlot: StageSlot | undefined;
+    let exitTransition: CharTransition | undefined;
+    if (!currSlot && prevSlot && localFrame < EXIT_FRAMES) {
+      exitingSlot = { ...prevSlot, speaking: false };
+      exitTransition = {
+        enterProgress: 1,
+        focusProgress: 0,
+        isExiting: true,
+        exitProgress: easeOutCubic(localFrame / EXIT_FRAMES),
+      };
+    }
+
+    return { curr, exitingSlot, exitTransition };
+  };
+
+  const leftTrans = computeTransition("left");
+  const rightTrans = computeTransition("right");
+  const centerTrans = computeTransition("center");
 
   // 旧版跨镜头持久化 Props 状态机（仅 !isSplitStage 且无 dynamicClips 时使用）
   const activeProps = React.useMemo(() => {
@@ -815,6 +909,18 @@ export const ManzaiStage: React.FC<{ manifest: ManifestData }> = ({ manifest }) 
                 dynamicSrc={getDynamicClipSrc("left")}
                 dynamicVideoSrc={leftVideoTrack}
                 physicsPose={frameSplit?.left}
+                transition={leftTrans.curr}
+                splitMode
+              />
+            )}
+            {leftTrans.exitingSlot && (
+              <CharacterView
+                slot={leftTrans.exitingSlot}
+                side="left"
+                rms={0}
+                localFrame={localFrame}
+                dynamicVideoSrc={leftVideoTrack}
+                transition={leftTrans.exitTransition}
                 splitMode
               />
             )}
@@ -827,6 +933,18 @@ export const ManzaiStage: React.FC<{ manifest: ManifestData }> = ({ manifest }) 
                 dynamicSrc={getDynamicClipSrc("right")}
                 dynamicVideoSrc={rightVideoTrack}
                 physicsPose={frameSplit?.right}
+                transition={rightTrans.curr}
+                splitMode
+              />
+            )}
+            {rightTrans.exitingSlot && (
+              <CharacterView
+                slot={rightTrans.exitingSlot}
+                side="right"
+                rms={0}
+                localFrame={localFrame}
+                dynamicVideoSrc={rightVideoTrack}
+                transition={rightTrans.exitTransition}
                 splitMode
               />
             )}
@@ -836,6 +954,17 @@ export const ManzaiStage: React.FC<{ manifest: ManifestData }> = ({ manifest }) 
                 side="center"
                 rms={shot.stage.center.speaking ? rms : 0}
                 localFrame={localFrame}
+                transition={centerTrans.curr}
+                splitMode
+              />
+            )}
+            {centerTrans.exitingSlot && (
+              <CharacterView
+                slot={centerTrans.exitingSlot}
+                side="center"
+                rms={0}
+                localFrame={localFrame}
+                transition={centerTrans.exitTransition}
                 splitMode
               />
             )}

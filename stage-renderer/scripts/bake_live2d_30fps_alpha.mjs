@@ -313,11 +313,16 @@ const BAKER_HTML = `<!doctype html>
       };
     };
 
-    function compositeWithOutline() {
+    function compositeWithOutline(fx) {
       const glC = window.__glCanvas;
       const mC = window.__maskCanvas;
       const mCtx = window.__maskCtx;
       const oCtx = window.__outCtx;
+      const alpha = (fx && typeof fx.alpha === "number") ? Math.max(0, Math.min(1, fx.alpha)) : 1;
+      const offsetX = (fx && typeof fx.offsetX === "number") ? fx.offsetX : 0;
+      const scale = (fx && typeof fx.scale === "number") ? fx.scale : 1;
+      const brightness = (fx && typeof fx.brightness === "number") ? fx.brightness : 1;
+
       mCtx.clearRect(0, 0, ${CANVAS_W}, ${CANVAS_H});
       mCtx.globalCompositeOperation = "source-over";
       mCtx.drawImage(glC, 0, 0);
@@ -327,14 +332,32 @@ const BAKER_HTML = `<!doctype html>
       mCtx.globalCompositeOperation = "source-over";
 
       oCtx.clearRect(0, 0, ${CANVAS_W}, ${CANVAS_H});
+      if (alpha <= 0.001) {
+        return window.__outCanvas.toDataURL("image/png");
+      }
+      oCtx.save();
+      oCtx.globalAlpha = alpha;
+      oCtx.filter = brightness !== 1 ? "brightness(" + brightness.toFixed(3) + ")" : "none";
+      const anchorX = ${CANVAS_W} * 0.5;
+      const anchorY = ${CANVAS_H};
+      oCtx.translate(anchorX + offsetX, anchorY);
+      oCtx.scale(scale, scale);
+      oCtx.translate(-anchorX, -anchorY);
       for (let i = 0; i < OFFSETS.length; i++) {
         oCtx.drawImage(mC, OFFSETS[i][0], OFFSETS[i][1]);
       }
       oCtx.drawImage(glC, 0, 0);
+      oCtx.restore();
       return window.__outCanvas.toDataURL("image/png");
     }
 
-    window.__renderBatch = async function({ charKey, allowClosedEyes, mouthSamples, startIdx, midCuesByFrame, emotion }) {
+    window.__makeTransparentFrame = function() {
+      const oCtx = window.__outCtx;
+      oCtx.clearRect(0, 0, ${CANVAS_W}, ${CANVAS_H});
+      return window.__outCanvas.toDataURL("image/png");
+    };
+
+    window.__renderBatch = async function({ charKey, allowClosedEyes, mouthSamples, startIdx, midCuesByFrame, emotion, transitionCfg }) {
       const app = window.__app;
       const model = window.__models[charKey];
       const mm = model.internalModel && model.internalModel.motionManager;
@@ -400,7 +423,38 @@ const BAKER_HTML = `<!doctype html>
           if (Number.isFinite(hs)) { hairStats.sideMin = Math.min(hairStats.sideMin, hs); hairStats.sideMax = Math.max(hairStats.sideMax, hs); }
           if (Number.isFinite(hb)) { hairStats.backMin = Math.min(hairStats.backMin, hb); hairStats.backMax = Math.max(hairStats.backMax, hb); }
         }
-        out.push(compositeWithOutline());
+        let fx = null;
+        if (transitionCfg) {
+          const { side, nFrames, enter, exit, prevSpeaking, speaking } = transitionCfg;
+          let alpha = 1.0;
+          let offsetX = 0.0;
+          const targetBri = speaking ? 1.0 : 0.89;
+          const targetScale = speaking ? 1.02 : 0.985;
+          let brightness = targetBri;
+          let scale = targetScale;
+
+          if (enter && i < 10) {
+            const p = (i + 1) / 10;
+            const ease = 1 - Math.pow(1 - p, 3);
+            alpha = ease;
+            offsetX = (side === "left" ? -84 : 84) * (1 - ease);
+          }
+          const rem = nFrames - 1 - i;
+          if (exit && rem < 8) {
+            const outP = (8 - rem) / 8;
+            alpha *= Math.max(0, 1 - outP);
+            offsetX += (side === "left" ? -56 : 56) * outP;
+          }
+          if (!enter && Boolean(prevSpeaking) !== Boolean(speaking) && i < 8) {
+            const t = (i + 1) / 8;
+            const fromBri = prevSpeaking ? 1.0 : 0.89;
+            const fromScale = prevSpeaking ? 1.02 : 0.985;
+            brightness = fromBri + (targetBri - fromBri) * t;
+            scale = fromScale + (targetScale - fromScale) * t;
+          }
+          fx = { alpha, offsetX, scale, brightness };
+        }
+        out.push(compositeWithOutline(fx));
       }
       return { frames: out, idleRestarts, cueHits, hairStats, mouthReadback };
     };
@@ -669,15 +723,42 @@ async function main() {
     for (const side of ["left", "right"]) {
       const ts = Date.now();
       let sideFrames = 0;
+      let prevChar = null;
+      let prevSpeaking = false;
+      const blankDataUrl = await page.evaluate(() => window.__makeTransparentFrame());
+      const blankPngBuf = Buffer.from(blankDataUrl.slice(blankDataUrl.indexOf(",") + 1), "base64");
       const hairAgg = { frontMin: 999, frontMax: -999, sideMin: 999, sideMax: -999, backMin: 999, backMax: -999 };
-      for (const shot of manifest.shots) {
+      for (let sIdx = 0; sIdx < manifest.shots.length; sIdx++) {
+        const shot = manifest.shots[sIdx];
         const audioFrames = Math.max(1, Math.round(shot.duration_sec * CLIP_FPS));
         const pauseFrames = Math.max(0, Math.round((shot.pause_after || 0) * CLIP_FPS));
         const nFrames = Math.max(15, audioFrames + pauseFrames);
         const slot = shot.stage?.[side];
-        if (!slot) continue;
+        const nextSlot = sIdx + 1 < manifest.shots.length ? manifest.shots[sIdx + 1].stage?.[side] : null;
+        const nextChar = nextSlot ? nextSlot.character : null;
+        if (!slot) {
+          for (let f = 0; f < nFrames; f++) {
+            await Promise.all(writers[side].map((w) => w.writePng(blankPngBuf)));
+          }
+          sideFrames += nFrames;
+          totalFramesRendered += nFrames;
+          prevChar = null;
+          prevSpeaking = false;
+          console.log(`[30fps-v28] ${shot.shot_id}_${side} (empty) -> ${nFrames}f transparent`);
+          continue;
+        }
 
         const ck = slot.character;
+        const isEnter = prevChar !== ck;
+        const isExit = nextChar !== ck;
+        const transitionCfg = {
+          side,
+          nFrames,
+          enter: isEnter,
+          exit: isExit,
+          prevSpeaking,
+          speaking: Boolean(slot.speaking),
+        };
         const semMap = charMeta[ck]?.semantic_motions || {};
         const idleGroup = semMap.idle || "idle01";
         const ensureRes = await page.evaluate(
@@ -711,7 +792,7 @@ async function main() {
           const slice = allMouth.slice(idx, idx + BATCH);
           const res = await page.evaluate(
             (a) => window.__renderBatch(a),
-            { charKey: ck, allowClosedEyes, mouthSamples: slice, startIdx: idx, midCuesByFrame, emotion: slot.emotion }
+            { charKey: ck, allowClosedEyes, mouthSamples: slice, startIdx: idx, midCuesByFrame, emotion: slot.emotion, transitionCfg }
           );
           totalIdleRestarts += res.idleRestarts;
           totalCueHits += res.cueHits;
@@ -739,6 +820,8 @@ async function main() {
         }
         sideFrames += nFrames;
         totalFramesRendered += nFrames;
+        prevChar = ck;
+        prevSpeaking = Boolean(slot.speaking);
         console.log(
           `[30fps-v28] ${shot.shot_id}_${side} (${ck}, spk=${Boolean(slot.speaking)}, mMean=${mMean.toFixed(3)}, mMax=${mMax.toFixed(3)}, cues=${totalCueHits}, idle=${totalIdleRestarts}, lip=${synthetic ? "rhythm" : "rms"}) -> ${nFrames}f`
         );

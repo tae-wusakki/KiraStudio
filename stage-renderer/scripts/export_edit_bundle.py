@@ -156,6 +156,30 @@ def resample_linear(arr: np.ndarray, src_sr: int, dst_sr: int) -> np.ndarray:
     return np.interp(np.linspace(0, 1, new_len), np.linspace(0, 1, len(arr)), arr).astype(np.float32)
 
 
+def merge_consecutive_backgrounds(shot_timings: list[dict], fps: int = FPS) -> list[dict]:
+    """Merge consecutive shots with identical theater_bg into continuous V1 clips."""
+    merged_bg_items: list[dict] = []
+    for b in shot_timings:
+        mode = b.get("theater_bg") or "notebook"
+        if merged_bg_items and merged_bg_items[-1]["theater_bg"] == mode and (
+            merged_bg_items[-1]["start_frame"] + merged_bg_items[-1]["duration_frames"] == b["start_frame"]
+        ):
+            merged_bg_items[-1]["duration_frames"] += b["duration_frames"]
+            merged_bg_items[-1]["duration_sec"] = round(merged_bg_items[-1]["duration_frames"] / fps, 4)
+            merged_bg_items[-1]["shot_ids"].append(b["shot_id"])
+        else:
+            merged_bg_items.append({
+                "shot_id": b["shot_id"],
+                "shot_ids": [b["shot_id"]],
+                "start_frame": b["start_frame"],
+                "duration_frames": b["duration_frames"],
+                "start_sec": b["start_sec"],
+                "duration_sec": b["duration_sec"],
+                "theater_bg": mode,
+            })
+    return merged_bg_items
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
@@ -357,14 +381,18 @@ def main() -> None:
         make_exact_mov(src_png, bundle_dir / mov_rel, r["duration_frames"])
         r["resolve_file"] = mov_rel
 
-    for b in shot_timings:
-        mode = b.get("theater_bg") or "notebook"
+    # Merge consecutive shots with identical theater_bg into continuous V1 clips (+2f tail pad to prevent Resolve 1f gaps)
+    merged_bg_items = merge_consecutive_backgrounds(shot_timings, fps=FPS)
+
+    for idx_bg, b in enumerate(merged_bg_items, start=1):
+        mode = b["theater_bg"]
         bg_png = bundle_dir / "01_background" / f"bg_{mode}_1080x1920.png"
         if not bg_png.exists():
             bg_png = bundle_dir / "01_background" / "bg_notebook_1080x1920.png"
-        mov_name = f"{b['shot_id']}_bg_{mode}_{b['duration_frames']}f.mov"
+        mov_name = f"BG{idx_bg:02d}_{mode}_{b['duration_frames']}f.mov"
         mov_rel = f"01_background/clips/{mov_name}"
-        make_exact_mov(bg_png, bundle_dir / mov_rel, b["duration_frames"])
+        # Render +2 padding frames so Resolve never hits a 1-frame short read at clip boundaries
+        make_exact_mov(bg_png, bundle_dir / mov_rel, b["duration_frames"] + 2)
         b["resolve_file"] = mov_rel
 
     # Audio output
@@ -407,7 +435,8 @@ def main() -> None:
         "total_duration_sec": round(total_sec, 4),
         "split_y": SPLIT_Y,
         "tracks": {
-            "background": shot_timings,
+            "background": merged_bg_items,
+            "shots": shot_timings,
             "left_character_alpha": "02_characters_30fps_alpha/left_character_30fps_alpha.mov",
             "right_character_alpha": "02_characters_30fps_alpha/right_character_30fps_alpha.mov",
             "character_layout": {
