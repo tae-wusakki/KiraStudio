@@ -538,6 +538,35 @@
     .vt-summary-left { display: inline-flex; align-items: center; gap: 6px; }
     .vt-arrow { display: inline-block; transition: transform 0.15s ease; }
     .voice-tuning[open] > summary .vt-arrow { transform: rotate(90deg); }
+    .audio-mgr-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 10px 14px;
+      box-shadow: var(--shadow-sm);
+    }
+    .audio-mgr-card > summary {
+      cursor: pointer; list-style: none;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      font-size: 13px; font-weight: 700; color: var(--text); user-select: none;
+    }
+    .audio-mgr-card > summary::-webkit-details-marker { display: none; }
+    .audio-mgr-card[open] > summary .vt-arrow { transform: rotate(90deg); }
+    .audio-mgr-actions { display: flex; align-items: center; gap: 6px; }
+    .audio-mgr-body {
+      margin-top: 10px; padding-top: 10px;
+      border-top: 1px dashed var(--border);
+      display: flex; flex-direction: column; gap: 8px;
+      max-height: 280px; overflow: auto;
+    }
+    .audio-mgr-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      padding: 7px 10px; border-radius: 10px;
+      background: var(--panel-2); border: 1px solid var(--border);
+    }
+    .audio-mgr-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+    .audio-mgr-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .audio-mgr-item audio { height: 28px; width: 220px; max-width: 100%; }
     .voice-tuning-body {
       margin-top: 8px; padding-top: 8px;
       border-top: 1px dashed var(--border);
@@ -945,6 +974,24 @@
           <video id="previewVideo" controls></video>
         </section>
 
+        <details class="audio-mgr-card" id="audioMgrDetails">
+          <summary>
+            <span class="vt-summary-left">
+              <span class="vt-arrow">▸</span>
+              <span>已生成语音管理</span>
+              <span class="badge neutral" id="audioMgrCountBadge">0 条</span>
+              <span class="meta-note" id="audioMgrMeta">0.0s · 0 KB</span>
+            </span>
+            <span class="audio-mgr-actions">
+              <button type="button" class="btn-ghost btn-sm" id="audioMgrRefreshBtn">刷新</button>
+              <button type="button" class="btn-danger btn-sm" id="audioMgrClearBtn">清空全部</button>
+            </span>
+          </summary>
+          <div class="audio-mgr-body" id="audioMgrList">
+            <div class="meta-note">暂无已生成试听音频</div>
+          </div>
+        </details>
+
         <div class="section-toolbar">
           <div class="section-title-group">
             <h2 class="section-title">分镜与配音台词</h2>
@@ -1317,6 +1364,7 @@
       showPreviewVideo(data.preview_video_url);
       setDirty(false);
       renderAll();
+      loadAudioLibrary();
       if (!keepProgress) {
         setProgress(
           data.manifest_exists ? 100 : 0,
@@ -1325,6 +1373,98 @@
           "green"
         );
       }
+    }
+
+    async function loadAudioLibrary() {
+      if (!state.script || !state.script.project_id) return;
+      const projectId = state.script.project_id;
+      const badge = $("audioMgrCountBadge");
+      const meta = $("audioMgrMeta");
+      const listEl = $("audioMgrList");
+      if (!listEl) return;
+      try {
+        const res = await fetch(`/api/audio/${encodeURIComponent(projectId)}`);
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+        const files = Array.isArray(data.files) ? data.files : [];
+        if (badge) badge.textContent = `${data.total_files || 0} 条`;
+        const kb = ((data.total_bytes || 0) / 1024).toFixed(1);
+        if (meta) meta.textContent = `${Number(data.total_duration_sec || 0).toFixed(1)}s · ${kb} KB`;
+        if (!files.length) {
+          listEl.innerHTML = `<div class="meta-note">暂无已生成试听音频</div>`;
+          return;
+        }
+        listEl.innerHTML = files
+          .map((f) => {
+            const sizeKb = (Number(f.size_bytes || 0) / 1024).toFixed(1);
+            return `
+              <div class="audio-mgr-item">
+                <div class="audio-mgr-left">
+                  <span class="shot-id">${escapeHtml(f.shot_id)}</span>
+                  <span class="meta-note">${escapeHtml(f.filename)} · ${Number(f.duration_sec || 0).toFixed(2)}s · ${sizeKb} KB · ${escapeHtml(f.modified_at || "")}</span>
+                </div>
+                <div class="audio-mgr-right">
+                  <audio controls preload="none" src="${escapeHtml(f.audio_url)}"></audio>
+                  <button type="button" class="btn-danger btn-sm" data-del-audio="${escapeHtml(f.filename)}" data-del-shot="${escapeHtml(f.shot_id)}">删除</button>
+                </div>
+              </div>`;
+          })
+          .join("");
+        listEl.querySelectorAll("[data-del-audio]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const fn = btn.dataset.delAudio;
+            const sid = btn.dataset.delShot;
+            btn.disabled = true;
+            try {
+              const delRes = await fetch(`/api/audio/${encodeURIComponent(projectId)}/${encodeURIComponent(fn)}`, {
+                method: "DELETE",
+              });
+              const payload = await delRes.json();
+              if (!delRes.ok) throw new Error(payload.detail || "删除失败");
+              const shot = state.script.shots.find((s) => s.shot_id === sid);
+              if (shot) shot.audio_url = null;
+              delete state.synthMeta[sid];
+              renderAll();
+              await loadAudioLibrary();
+              showToast(`已删除 ${fn}`, "ok");
+            } catch (err) {
+              showToast(`删除失败：${err.message}`, "danger", 3200);
+            } finally {
+              btn.disabled = false;
+            }
+          });
+        });
+      } catch (err) {
+        listEl.innerHTML = `<div class="meta-note">读取语音列表失败：${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    if ($("audioMgrRefreshBtn")) {
+      $("audioMgrRefreshBtn").addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        loadAudioLibrary();
+      });
+    }
+    if ($("audioMgrClearBtn")) {
+      $("audioMgrClearBtn").addEventListener("click", async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!state.script || !state.script.project_id) return;
+        const projectId = state.script.project_id;
+        try {
+          const res = await fetch(`/api/audio/${encodeURIComponent(projectId)}/clear`, { method: "POST" });
+          const payload = await res.json();
+          if (!res.ok) throw new Error(payload.detail || "清空失败");
+          state.script.shots.forEach((s) => { s.audio_url = null; });
+          state.synthMeta = {};
+          renderAll();
+          await loadAudioLibrary();
+          showToast(`已清空 ${payload.deleted_count || 0} 条试听音频`, "ok");
+        } catch (err) {
+          showToast(`清空失败：${err.message}`, "danger", 3200);
+        }
+      });
     }
 
     function renderAll(opts = {}) {
@@ -1586,6 +1726,7 @@
             shot.audio_url = payload.audio_url;
             state.synthMeta[shot.shot_id] = payload;
             renderAll({ flashShotId: shot.shot_id });
+            loadAudioLibrary();
             setProgress(100, "单句完成", `${shot.shot_id} · ${payload.model_profile} / ${payload.resolved_lang} / ${payload.elapsed_sec}s`, "green");
             showToast(`${shot.shot_id} 单句合成完成`, "ok");
           } catch (err) {

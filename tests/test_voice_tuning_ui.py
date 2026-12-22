@@ -203,3 +203,51 @@ def test_audio_cache_key_unchanged() -> None:
     k2 = AudioCacheManager.compute_key("mock", req)
     assert k1 == k2
     assert len(k1) == 24
+
+
+def test_audio_manager_list_delete_clear(tmp_path: Path) -> None:
+    pack_dir = _prepare_temp_pack(tmp_path)
+    app = create_app(pack_dir=pack_dir, base_dir=tmp_path)
+    client = TestClient(app)
+
+    state_data = client.get("/api/state").json()
+    project_id = state_data["script"]["project_id"]
+    first_char = state_data["characters"][0]["key"]
+
+    empty_resp = client.get(f"/api/audio/{project_id}")
+    assert empty_resp.status_code == 200
+    assert empty_resp.json()["total_files"] == 0
+
+    for sid in ("S01", "S02"):
+        r = client.post(
+            f"/api/shots/{sid}/synth",
+            json={
+                "provider": "mock",
+                "text": "测试音频管理",
+                "character": first_char,
+                "project_id": project_id,
+            },
+        )
+        assert r.status_code == 200
+
+    list_resp = client.get(f"/api/audio/{project_id}")
+    assert list_resp.status_code == 200
+    list_data = list_resp.json()
+    assert list_data["total_files"] == 2
+    assert [f["filename"] for f in list_data["files"]] == ["S01.wav", "S02.wav"]
+    assert list_data["total_bytes"] > 0
+
+    assert client.delete(f"/api/audio/{project_id}/not_wav.txt").status_code == 400
+    assert client.delete("/api/audio/../S01.wav").status_code in (400, 404)
+
+    del_resp = client.delete(f"/api/audio/{project_id}/S01.wav")
+    assert del_resp.status_code == 200
+    assert del_resp.json()["deleted"] is True
+
+    after_del = client.get(f"/api/audio/{project_id}").json()
+    assert [f["filename"] for f in after_del["files"]] == ["S02.wav"]
+
+    clear_resp = client.post(f"/api/audio/{project_id}/clear")
+    assert clear_resp.status_code == 200
+    assert clear_resp.json()["deleted_count"] == 1
+    assert client.get(f"/api/audio/{project_id}").json()["total_files"] == 0

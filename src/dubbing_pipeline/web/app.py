@@ -7,7 +7,9 @@ import re
 import sys
 import tempfile
 import time
+import wave
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -616,6 +618,83 @@ def create_app(
         if target is None:
             raise HTTPException(status_code=404, detail=f"Vendor script not found: {filename}")
         return FileResponse(target, media_type="application/javascript")
+
+    def _probe_wav_meta(wav_path: Path) -> tuple[float, int]:
+        try:
+            with wave.open(str(wav_path), "rb") as wf:
+                sr = wf.getframerate() or 32000
+                frames = wf.getnframes()
+                return round(frames / float(sr), 2), sr
+        except Exception:
+            return 0.0, 0
+
+    @app.get("/api/audio/{project_id}")
+    async def list_project_audio(project_id: str) -> dict[str, Any]:
+        _validate_safe_segment(project_id, "project_id")
+        proj_dir = (preview_root / project_id).resolve()
+        if preview_root not in proj_dir.parents:
+            raise HTTPException(status_code=400, detail="Invalid project_id path")
+        if not proj_dir.is_dir():
+            return {"project_id": project_id, "files": [], "total_files": 0, "total_bytes": 0, "total_duration_sec": 0.0}
+        items: list[dict[str, Any]] = []
+        total_bytes = 0
+        total_dur = 0.0
+        for p in sorted(proj_dir.glob("*.wav")):
+            if not p.is_file():
+                continue
+            st = p.stat()
+            dur, sr = _probe_wav_meta(p)
+            total_bytes += st.st_size
+            total_dur += dur
+            items.append(
+                {
+                    "filename": p.name,
+                    "shot_id": p.stem,
+                    "size_bytes": st.st_size,
+                    "duration_sec": dur,
+                    "sample_rate": sr,
+                    "modified_at": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+                    "audio_url": f"/api/audio/{project_id}/{p.name}?t={int(st.st_mtime * 1000)}",
+                }
+            )
+        return {
+            "project_id": project_id,
+            "files": items,
+            "total_files": len(items),
+            "total_bytes": total_bytes,
+            "total_duration_sec": round(total_dur, 2),
+        }
+
+    @app.delete("/api/audio/{project_id}/{filename}")
+    async def delete_project_audio(project_id: str, filename: str) -> dict[str, Any]:
+        _validate_safe_segment(project_id, "project_id")
+        _validate_safe_segment(filename, "filename")
+        if not filename.lower().endswith(".wav"):
+            raise HTTPException(status_code=400, detail="Only .wav files can be deleted")
+        target = (preview_root / project_id / filename).resolve()
+        if preview_root not in target.parents:
+            raise HTTPException(status_code=400, detail="Invalid audio path")
+        if not target.is_file():
+            raise HTTPException(status_code=404, detail="Audio file not found")
+        freed = target.stat().st_size
+        target.unlink()
+        return {"deleted": True, "filename": filename, "freed_bytes": freed}
+
+    @app.post("/api/audio/{project_id}/clear")
+    async def clear_project_audio(project_id: str) -> dict[str, Any]:
+        _validate_safe_segment(project_id, "project_id")
+        proj_dir = (preview_root / project_id).resolve()
+        if preview_root not in proj_dir.parents:
+            raise HTTPException(status_code=400, detail="Invalid project_id path")
+        deleted_count = 0
+        freed_bytes = 0
+        if proj_dir.is_dir():
+            for p in list(proj_dir.glob("*.wav")):
+                if p.is_file():
+                    freed_bytes += p.stat().st_size
+                    p.unlink()
+                    deleted_count += 1
+        return {"deleted_count": deleted_count, "freed_bytes": freed_bytes}
 
     @app.get("/api/audio/{project_id}/{filename}")
     async def get_audio(project_id: str, filename: str) -> FileResponse:
