@@ -346,7 +346,18 @@ const BAKER_HTML = `<!doctype html>
       };
     };
 
-    function compositeWithOutline(fx, cam) {
+    function isNonIdentityCam(cam) {
+      return Boolean(
+        cam && (
+          Math.abs((cam.scale || 1) - 1) > 1e-6 ||
+          Math.abs(cam.tx || 0) > 1e-6 ||
+          Math.abs(cam.ty || 0) > 1e-6 ||
+          Math.abs(cam.rotateDeg || 0) > 1e-6
+        )
+      );
+    }
+
+    function compositeWithOutline(fx, cam, reuseMask = false) {
       const glC = window.__glCanvas;
       const mC = window.__maskCanvas;
       const mCtx = window.__maskCtx;
@@ -356,20 +367,22 @@ const BAKER_HTML = `<!doctype html>
       const scale = (fx && typeof fx.scale === "number") ? fx.scale : 1;
       const brightness = (fx && typeof fx.brightness === "number") ? fx.brightness : 1;
 
-      mCtx.clearRect(0, 0, ${CANVAS_W}, ${CANVAS_H});
-      mCtx.globalCompositeOperation = "source-over";
-      mCtx.drawImage(glC, 0, 0);
-      mCtx.globalCompositeOperation = "source-in";
-      mCtx.fillStyle = "#FFFFFF";
-      mCtx.fillRect(0, 0, ${CANVAS_W}, ${CANVAS_H});
-      mCtx.globalCompositeOperation = "source-over";
+      if (!reuseMask) {
+        mCtx.clearRect(0, 0, ${CANVAS_W}, ${CANVAS_H});
+        mCtx.globalCompositeOperation = "source-over";
+        mCtx.drawImage(glC, 0, 0);
+        mCtx.globalCompositeOperation = "source-in";
+        mCtx.fillStyle = "#FFFFFF";
+        mCtx.fillRect(0, 0, ${CANVAS_W}, ${CANVAS_H});
+        mCtx.globalCompositeOperation = "source-over";
+      }
 
       oCtx.clearRect(0, 0, ${CANVAS_W}, ${CANVAS_H});
       if (alpha <= 0.001) {
         return window.__outCanvas.toDataURL("image/png");
       }
       oCtx.save();
-      if (cam && (Math.abs((cam.scale || 1) - 1) > 1e-6 || Math.abs(cam.tx || 0) > 1e-6 || Math.abs(cam.ty || 0) > 1e-6 || Math.abs(cam.rotateDeg || 0) > 1e-6)) {
+      if (isNonIdentityCam(cam)) {
         const px = cam.pivotX;
         const py = cam.pivotY;
         oCtx.translate(px + (cam.tx || 0), py + (cam.ty || 0));
@@ -398,7 +411,7 @@ const BAKER_HTML = `<!doctype html>
       return window.__outCanvas.toDataURL("image/png");
     };
 
-    window.__renderBatch = async function({ charKey, allowClosedEyes, mouthSamples, startIdx, midCuesByFrame, emotion, transitionCfg, cameraSamples }) {
+    window.__renderBatch = async function({ charKey, allowClosedEyes, mouthSamples, startIdx, midCuesByFrame, emotion, transitionCfg, cameraSamples, wantRawFrames }) {
       const app = window.__app;
       const model = window.__models[charKey];
       const mm = model.internalModel && model.internalModel.motionManager;
@@ -413,6 +426,7 @@ const BAKER_HTML = `<!doctype html>
       };
       const mouthReadback = [];
       const out = [];
+      const rawOut = wantRawFrames ? [] : null;
 
       for (let j = 0; j < mouthSamples.length; j++) {
         const i = startIdx + j;
@@ -495,9 +509,13 @@ const BAKER_HTML = `<!doctype html>
           }
           fx = { alpha, offsetX, scale, brightness };
         }
-        out.push(compositeWithOutline(fx, cameraSamples ? cameraSamples[j] : null));
+        const frameCam = cameraSamples ? cameraSamples[j] : null;
+        out.push(compositeWithOutline(fx, frameCam, false));
+        if (rawOut) {
+          rawOut.push(isNonIdentityCam(frameCam) ? compositeWithOutline(fx, null, true) : null);
+        }
       }
-      return { frames: out, idleRestarts, cueHits, hairStats, mouthReadback };
+      return { frames: out, rawFrames: rawOut, idleRestarts, cueHits, hairStats, mouthReadback };
     };
   </script>
 </body>
@@ -669,8 +687,14 @@ async function main() {
   const rightWebm = path.join(webmOutDir, "right_30fps_alpha.webm");
 
   const writers = (QUICK_S01_OUT || QUICK_MOUTH_OUT) ? null : {
-    left: [makeProresWriter(leftMov), makeWebmAlphaWriter(leftWebm)],
-    right: [makeProresWriter(rightMov), makeWebmAlphaWriter(rightWebm)],
+    left: [
+      { kind: "prores", writer: makeProresWriter(leftMov) },
+      { kind: "webm", writer: makeWebmAlphaWriter(leftWebm) },
+    ],
+    right: [
+      { kind: "prores", writer: makeProresWriter(rightMov) },
+      { kind: "webm", writer: makeWebmAlphaWriter(rightWebm) },
+    ],
   };
 
   let totalFramesRendered = 0;
@@ -802,7 +826,7 @@ async function main() {
         const nextChar = nextSlot ? nextSlot.character : null;
         if (!slot) {
           for (let f = 0; f < nFrames; f++) {
-            await Promise.all(writers[side].map((w) => w.writePng(blankPngBuf)));
+            await Promise.all(writers[side].map((entry) => entry.writer.writePng(blankPngBuf)));
           }
           sideFrames += nFrames;
           totalFramesRendered += nFrames;
@@ -876,9 +900,10 @@ async function main() {
             );
             camSlice.push({ ...cam, pivotX, pivotY });
           }
+          const wantRawFrames = writers[side].some((entry) => entry.kind === "webm");
           const res = await page.evaluate(
             (a) => window.__renderBatch(a),
-            { charKey: ck, allowClosedEyes, mouthSamples: slice, startIdx: idx, midCuesByFrame, emotion: slot.emotion, transitionCfg, cameraSamples: camSlice }
+            { charKey: ck, allowClosedEyes, mouthSamples: slice, startIdx: idx, midCuesByFrame, emotion: slot.emotion, transitionCfg, cameraSamples: camSlice, wantRawFrames }
           );
           totalIdleRestarts += res.idleRestarts;
           totalCueHits += res.cueHits;
@@ -890,9 +915,14 @@ async function main() {
           hairAgg.backMin = Math.min(hairAgg.backMin, res.hairStats.backMin);
           hairAgg.backMax = Math.max(hairAgg.backMax, res.hairStats.backMax);
 
-          for (const url of res.frames) {
-            const buf = Buffer.from(url.slice(url.indexOf(",") + 1), "base64");
-            await Promise.all(writers[side].map((w) => w.writePng(buf)));
+          for (let k = 0; k < res.frames.length; k++) {
+            const url = res.frames[k];
+            const camBuf = Buffer.from(url.slice(url.indexOf(",") + 1), "base64");
+            const rawUrl = res.rawFrames ? res.rawFrames[k] : null;
+            const rawBuf = rawUrl ? Buffer.from(rawUrl.slice(rawUrl.indexOf(",") + 1), "base64") : camBuf;
+            await Promise.all(
+              writers[side].map((entry) => entry.writer.writePng(entry.kind === "webm" ? rawBuf : camBuf))
+            );
           }
         }
         const mValid = shotMouthAll.filter((v) => v >= 0);
@@ -912,7 +942,7 @@ async function main() {
           `[30fps-v28] ${shot.shot_id}_${side} (${ck}, spk=${Boolean(slot.speaking)}, mMean=${mMean.toFixed(3)}, mMax=${mMax.toFixed(3)}, cues=${totalCueHits}, idle=${totalIdleRestarts}, lip=${synthetic ? "rhythm" : "rms"}) -> ${nFrames}f`
         );
       }
-      await Promise.all(writers[side].map((w) => w.close()));
+      await Promise.all(writers[side].map((entry) => entry.writer.close()));
       const movMb = (fs.statSync(side === "left" ? leftMov : rightMov).size / 1024 / 1024).toFixed(2);
       const webmMb = (fs.statSync(side === "left" ? leftWebm : rightWebm).size / 1024 / 1024).toFixed(2);
       console.log(

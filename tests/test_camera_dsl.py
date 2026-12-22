@@ -307,3 +307,69 @@ def test_remotion_camera_rig_markers_and_static_boundaries() -> None:
     assert rig_idx < theater_idx
     assert manzai_src.count("data-camera-rig") == 1
     assert galgame_src.count("data-camera-rig") == 1
+
+
+def test_bake_live2d_decouples_prores_camera_and_webm_raw_tracks() -> None:
+    bake_path = STAGE_DIR / "scripts" / "bake_live2d_30fps_alpha.mjs"
+    src = bake_path.read_text(encoding="utf-8")
+
+    # Ensure ProRes and WebM writers are tagged separately and routed to distinct buffers
+    assert 'kind: "prores"' in src
+    assert 'kind: "webm"' in src
+    assert "wantRawFrames" in src
+    assert "rawFrames: rawOut" in src
+    assert 'entry.kind === "webm" ? rawBuf : camBuf' in src
+    assert "compositeWithOutline(fx, null, true)" in src
+    # Single WebGL render per frame inside __renderBatch
+    batch_start = src.index("window.__renderBatch = async function")
+    batch_end = src.index("function startServer()")
+    batch_body = src[batch_start:batch_end]
+    assert batch_body.count("app.renderer.render(app.stage)") == 1
+    # Preserve test_stage_transitions invariant
+    assert "if (!slot) continue;" not in src
+
+    # Behavioral check on the extracted isNonIdentityCam + compositeWithOutline transform branching
+    node_bin = shutil.which("node")
+    if node_bin:
+        fn_start = src.index("function isNonIdentityCam(cam)")
+        fn_end = src.index("window.__makeTransparentFrame =")
+        extracted = src[fn_start:fn_end].replace("${CANVAS_W}", "720").replace("${CANVAS_H}", "1008")
+        probe = f"""
+const ops = [];
+const makeCtx = () => ({{
+  clearRect: () => {{}},
+  save: () => ops.push("save"),
+  restore: () => ops.push("restore"),
+  translate: (x, y) => ops.push(["translate", x, y]),
+  rotate: (r) => ops.push(["rotate", r]),
+  scale: (sx, sy) => ops.push(["scale", sx, sy]),
+  fillRect: () => {{}},
+  drawImage: () => {{}},
+  globalCompositeOperation: "source-over",
+  globalAlpha: 1,
+  filter: "none",
+  fillStyle: "#FFF",
+}});
+const window = {{
+  __glCanvas: {{}},
+  __maskCanvas: {{}},
+  __maskCtx: makeCtx(),
+  __outCtx: makeCtx(),
+  __outCanvas: {{ toDataURL: () => "data:image/png;base64,AA==" }},
+}};
+const OFFSETS = [[0, 0]];
+{extracted}
+const idRes = isNonIdentityCam({{ scale: 1, tx: 0, ty: 0, rotateDeg: 0 }});
+const dynRes = isNonIdentityCam({{ scale: 1.24, tx: 30, ty: 10, rotateDeg: -4.2 }});
+ops.length = 0;
+compositeWithOutline({{ alpha: 1, offsetX: 0, scale: 1, brightness: 1 }}, {{ scale: 1.24, tx: 30, ty: 10, rotateDeg: -4.2, pivotX: 615.6, pivotY: 450 }}, false);
+const camRotated = ops.some((o) => Array.isArray(o) && o[0] === "rotate");
+ops.length = 0;
+compositeWithOutline({{ alpha: 1, offsetX: 0, scale: 1, brightness: 1 }}, null, true);
+const rawRotated = ops.some((o) => Array.isArray(o) && o[0] === "rotate");
+process.stdout.write(JSON.stringify({{ idRes, dynRes, camRotated, rawRotated }}));
+"""
+        proc = subprocess.run([node_bin, "-e", probe], capture_output=True, text=True, check=True)
+        out = json.loads(proc.stdout)
+        assert out == {"idRes": False, "dynRes": True, "camRotated": True, "rawRotated": False}, out
+
