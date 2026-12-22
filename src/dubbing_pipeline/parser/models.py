@@ -34,6 +34,9 @@ class StageSlot(BaseModel):
     motion: str | None = Field(default=None)
     action: str | None = Field(default=None)
     action_at_sec: float | None = Field(default=None, ge=0.0)
+    scale: float = Field(default=1.0, gt=0.2, le=3.0)
+    offset_x: float = Field(default=0.0, ge=-1000.0, le=1000.0)
+    offset_y: float = Field(default=0.0, ge=-1000.0, le=1000.0)
     mid_cues: list[MidCue] = Field(default_factory=list)
 
 

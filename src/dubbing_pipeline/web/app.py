@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import re
@@ -18,6 +19,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field, ValidationError
 
+from dubbing_pipeline.audio.envelope import compute_mouth_envelope
 from dubbing_pipeline.packs import load_pack
 from dubbing_pipeline.parser import ScriptDocument, load_characters, load_script, load_settings
 from dubbing_pipeline.pipeline.runner import PipelineRunner, ShotArtifact, create_tts_provider
@@ -128,6 +130,10 @@ class VoiceProfileUpdateRequest(BaseModel):
     model_profile: str = Field(..., min_length=1)
 
 
+class AdoptTakeRequest(BaseModel):
+    take_filename: str = Field(..., min_length=1)
+
+
 class RunEpisodeRequest(BaseModel):
     script_name: str | None = None
     provider: str = Field(default="mock")
@@ -140,6 +146,27 @@ class RenderPreviewRequest(BaseModel):
 class ExportResolveRequest(BaseModel):
     script_name: str | None = None
     auto_import: bool = Field(default=False)
+
+
+class SyncPreviewAudioRequest(BaseModel):
+    script_name: str | None = None
+
+
+class UploadAssetRequest(BaseModel):
+    filename: str
+    content_base64: str
+    category: str = Field(default="image")
+    shot_id: str | None = None
+    target_path: str | None = None
+    script_name: str | None = None
+    bind_to_script: bool = Field(default=True)
+
+
+class BindAssetRequest(BaseModel):
+    asset_path: str
+    category: str
+    shot_id: str | None = None
+    script_name: str | None = None
 
 
 def _load_voice_refs_safe(refs_path: Path) -> dict[str, Any]:
@@ -503,6 +530,18 @@ def create_app(
             raise HTTPException(status_code=400, detail="Invalid output audio path")
         out_wav.write_bytes(res.audio_bytes)
 
+        takes_dir = (out_dir / "takes").resolve()
+        if preview_root not in takes_dir.parents:
+            raise HTTPException(status_code=400, detail="Invalid takes path")
+        takes_dir.mkdir(parents=True, exist_ok=True)
+        safe_prof = re.sub(r"[^A-Za-z0-9_\-]", "", model_profile if req.provider == "gpt_sovits" else "mock") or "default"
+        ts_tag = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:19]
+        take_filename = f"{shot_id}__{ts_tag}__{safe_prof}.wav"
+        take_wav = (takes_dir / take_filename).resolve()
+        if takes_dir not in take_wav.parents:
+            raise HTTPException(status_code=400, detail="Invalid take audio path")
+        take_wav.write_bytes(res.audio_bytes)
+
         return {
             "shot_id": shot_id,
             "provider": req.provider,
@@ -510,6 +549,7 @@ def create_app(
             "matched_emotion_ref": matched_emotion_ref,
             "resolved_lang": resolved_lang,
             "used_text": used_text,
+            "take_filename": take_filename,
             "duration_sec": res.duration_sec,
             "sample_rate": res.sample_rate,
             "elapsed_sec": elapsed,
@@ -628,6 +668,10 @@ def create_app(
         except Exception:
             return 0.0, 0
 
+    def _parse_take_profile(take_stem: str) -> str:
+        parts = take_stem.split("__")
+        return parts[2] if len(parts) >= 3 else ""
+
     @app.get("/api/audio/{project_id}")
     async def list_project_audio(project_id: str) -> dict[str, Any]:
         _validate_safe_segment(project_id, "project_id")
@@ -635,7 +679,45 @@ def create_app(
         if preview_root not in proj_dir.parents:
             raise HTTPException(status_code=400, detail="Invalid project_id path")
         if not proj_dir.is_dir():
-            return {"project_id": project_id, "files": [], "total_files": 0, "total_bytes": 0, "total_duration_sec": 0.0}
+            return {
+                "project_id": project_id,
+                "files": [],
+                "total_files": 0,
+                "total_bytes": 0,
+                "total_duration_sec": 0.0,
+                "total_takes_count": 0,
+                "total_takes_bytes": 0,
+            }
+        takes_dir = (proj_dir / "takes").resolve()
+        takes_by_shot: dict[str, list[dict[str, Any]]] = {}
+        total_takes_count = 0
+        total_takes_bytes = 0
+        if takes_dir.is_dir() and proj_dir in takes_dir.parents:
+            take_paths = sorted(
+                (p for p in takes_dir.glob("*.wav") if p.is_file()),
+                key=lambda p: (p.stat().st_mtime, p.name),
+                reverse=True,
+            )
+            for tp in take_paths:
+                if "__" not in tp.stem:
+                    continue
+                sid = tp.stem.split("__", 1)[0]
+                tst = tp.stat()
+                tdur, tsr = _probe_wav_meta(tp)
+                total_takes_count += 1
+                total_takes_bytes += tst.st_size
+                takes_by_shot.setdefault(sid, []).append(
+                    {
+                        "filename": tp.name,
+                        "shot_id": sid,
+                        "model_profile": _parse_take_profile(tp.stem),
+                        "size_bytes": tst.st_size,
+                        "duration_sec": tdur,
+                        "sample_rate": tsr,
+                        "modified_at": datetime.fromtimestamp(tst.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+                        "audio_url": f"/api/audio/{project_id}/takes/{tp.name}?t={int(tst.st_mtime * 1000)}",
+                    }
+                )
         items: list[dict[str, Any]] = []
         total_bytes = 0
         total_dur = 0.0
@@ -646,6 +728,7 @@ def create_app(
             dur, sr = _probe_wav_meta(p)
             total_bytes += st.st_size
             total_dur += dur
+            shot_takes = takes_by_shot.get(p.stem, [])
             items.append(
                 {
                     "filename": p.name,
@@ -655,6 +738,8 @@ def create_app(
                     "sample_rate": sr,
                     "modified_at": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
                     "audio_url": f"/api/audio/{project_id}/{p.name}?t={int(st.st_mtime * 1000)}",
+                    "takes_count": len(shot_takes),
+                    "takes": shot_takes,
                 }
             )
         return {
@@ -663,6 +748,70 @@ def create_app(
             "total_files": len(items),
             "total_bytes": total_bytes,
             "total_duration_sec": round(total_dur, 2),
+            "total_takes_count": total_takes_count,
+            "total_takes_bytes": total_takes_bytes,
+        }
+
+    @app.get("/api/audio/{project_id}/takes/{filename}")
+    async def get_project_audio_take(project_id: str, filename: str) -> FileResponse:
+        _validate_safe_segment(project_id, "project_id")
+        _validate_safe_segment(filename, "filename")
+        if not filename.lower().endswith(".wav"):
+            raise HTTPException(status_code=400, detail="Only .wav files are accessible")
+        takes_dir = (preview_root / project_id / "takes").resolve()
+        target = (takes_dir / filename).resolve()
+        if preview_root not in target.parents or takes_dir not in target.parents or not target.is_file():
+            raise HTTPException(status_code=404, detail="Take audio file not found")
+        return FileResponse(target, media_type="audio/wav")
+
+    @app.delete("/api/audio/{project_id}/takes/{filename}")
+    async def delete_project_audio_take(project_id: str, filename: str) -> dict[str, Any]:
+        _validate_safe_segment(project_id, "project_id")
+        _validate_safe_segment(filename, "filename")
+        if not filename.lower().endswith(".wav"):
+            raise HTTPException(status_code=400, detail="Only .wav files can be deleted")
+        takes_dir = (preview_root / project_id / "takes").resolve()
+        target = (takes_dir / filename).resolve()
+        if preview_root not in target.parents or takes_dir not in target.parents:
+            raise HTTPException(status_code=400, detail="Invalid take audio path")
+        if not target.is_file():
+            raise HTTPException(status_code=404, detail="Take audio file not found")
+        freed = target.stat().st_size
+        target.unlink()
+        return {"deleted": True, "filename": filename, "freed_bytes": freed}
+
+    @app.post("/api/audio/{project_id}/{shot_id}/adopt")
+    async def adopt_project_audio_take(
+        project_id: str, shot_id: str, req: AdoptTakeRequest
+    ) -> dict[str, Any]:
+        _validate_safe_segment(project_id, "project_id")
+        _validate_safe_segment(shot_id, "shot_id")
+        _validate_safe_segment(req.take_filename, "take_filename")
+        if not req.take_filename.lower().endswith(".wav"):
+            raise HTTPException(status_code=400, detail="Only .wav take files can be adopted")
+        if not req.take_filename.startswith(f"{shot_id}__"):
+            raise HTTPException(status_code=400, detail="Take file does not match shot_id")
+        proj_dir = (preview_root / project_id).resolve()
+        takes_dir = (proj_dir / "takes").resolve()
+        src = (takes_dir / req.take_filename).resolve()
+        if preview_root not in src.parents or takes_dir not in src.parents or not src.is_file():
+            raise HTTPException(status_code=404, detail="Take audio file not found")
+        dst = (proj_dir / f"{shot_id}.wav").resolve()
+        if preview_root not in dst.parents:
+            raise HTTPException(status_code=400, detail="Invalid target audio path")
+        tmp_dst = (proj_dir / f".{shot_id}.wav.tmp").resolve()
+        tmp_dst.write_bytes(src.read_bytes())
+        os.replace(tmp_dst, dst)
+        st = dst.stat()
+        dur, sr = _probe_wav_meta(dst)
+        return {
+            "adopted": True,
+            "shot_id": shot_id,
+            "take_filename": req.take_filename,
+            "duration_sec": dur,
+            "sample_rate": sr,
+            "size_bytes": st.st_size,
+            "audio_url": f"/api/audio/{project_id}/{dst.name}?t={int(st.st_mtime * 1000)}",
         }
 
     @app.delete("/api/audio/{project_id}/{filename}")
@@ -694,7 +843,368 @@ def create_app(
                     freed_bytes += p.stat().st_size
                     p.unlink()
                     deleted_count += 1
+            takes_dir = (proj_dir / "takes").resolve()
+            if takes_dir.is_dir() and proj_dir in takes_dir.parents:
+                for tp in list(takes_dir.glob("*.wav")):
+                    if tp.is_file():
+                        freed_bytes += tp.stat().st_size
+                        tp.unlink()
+                        deleted_count += 1
         return {"deleted_count": deleted_count, "freed_bytes": freed_bytes}
+
+    def _inspect_stage_assets(
+        doc: ScriptDocument, stage_public_dir: Path, manifest_path: Path | None
+    ) -> dict[str, Any]:
+        manifest_data: dict[str, Any] = {}
+        if manifest_path is not None and manifest_path.is_file():
+            try:
+                raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    manifest_data = raw
+            except Exception:
+                manifest_data = {}
+        manifest_shots_by_id: dict[str, dict[str, Any]] = {
+            str(s.get("shot_id")): s
+            for s in (manifest_data.get("shots") or [])
+            if isinstance(s, dict) and s.get("shot_id")
+        }
+
+        def _check_rel(category: str, label: str, rel_path: str | None, shot_id: str | None = None, required: bool = True) -> dict[str, Any] | None:
+            if not rel_path or not isinstance(rel_path, str):
+                return None
+            clean = rel_path.strip().replace("\\", "/")
+            if not clean:
+                return None
+            full = (stage_public_dir / clean).resolve()
+            exists = False
+            size_bytes = 0
+            try:
+                if stage_public_dir.resolve() in full.parents and full.is_file():
+                    exists = True
+                    size_bytes = full.stat().st_size
+            except Exception:
+                exists = False
+            return {
+                "category": category,
+                "label": label,
+                "shot_id": shot_id,
+                "path": clean,
+                "required": required,
+                "exists": exists,
+                "status": "ok" if exists else "missing",
+                "size_bytes": size_bytes,
+            }
+
+        assets: list[dict[str, Any]] = []
+        bgm_rel = manifest_data.get("bgm") if "bgm" in manifest_data else getattr(doc, "bgm", None)
+        bg_rel = manifest_data.get("default_bg") if "default_bg" in manifest_data else getattr(doc, "default_bg", None)
+        bgm_entry = _check_rel("bgm", "BGM", bgm_rel, required=True)
+        if bgm_entry:
+            assets.append(bgm_entry)
+        bg_entry = _check_rel("bg", "默认背景", bg_rel, required=True)
+        if bg_entry:
+            assets.append(bg_entry)
+
+        proj_preview_dir = (preview_root / doc.project_id).resolve()
+        preview_audio: list[dict[str, Any]] = []
+        ready_audio_count = 0
+        for s in doc.shots:
+            mshot = manifest_shots_by_id.get(s.shot_id, {})
+            img_rel = mshot.get("image_path") if "image_path" in mshot and mshot.get("image_path") else s.image
+            vid_rel = mshot.get("video_clip") if "video_clip" in mshot else s.video_clip
+            img_entry = _check_rel("image", f"{s.shot_id} 画面", img_rel, shot_id=s.shot_id, required=True)
+            if img_entry:
+                assets.append(img_entry)
+            vid_entry = _check_rel("video", f"{s.shot_id} 视频片段", vid_rel, shot_id=s.shot_id, required=True)
+            if vid_entry:
+                assets.append(vid_entry)
+            wav_path = (proj_preview_dir / f"{s.shot_id}.wav").resolve()
+            wav_exists = preview_root in wav_path.parents and wav_path.is_file()
+            dur, sr = _probe_wav_meta(wav_path) if wav_exists else (0.0, 0)
+            size_b = wav_path.stat().st_size if wav_exists else 0
+            if wav_exists:
+                ready_audio_count += 1
+            preview_audio.append(
+                {
+                    "shot_id": s.shot_id,
+                    "character": s.character,
+                    "exists": wav_exists,
+                    "status": "ok" if wav_exists else "missing",
+                    "duration_sec": dur,
+                    "sample_rate": sr,
+                    "size_bytes": size_b,
+                }
+            )
+
+        dynamic_tracks: list[dict[str, Any]] = []
+        for side, fname in (("左槽位 30fps 动态轨", "left_30fps_alpha.webm"), ("右槽位 30fps 动态轨", "right_30fps_alpha.webm")):
+            entry = _check_rel(
+                "dynamic_track",
+                side,
+                f"assets/clips_30fps/{doc.project_id}/{fname}",
+                required=False,
+            )
+            if entry:
+                dynamic_tracks.append(entry)
+
+        missing_required = [a for a in assets if a["required"] and not a["exists"]]
+        return {
+            "project_id": doc.project_id,
+            "public_root_label": "stage-renderer/public",
+            "assets": assets,
+            "dynamic_tracks": dynamic_tracks,
+            "missing_required": missing_required,
+            "missing_count": len(missing_required),
+            "ready": len(missing_required) == 0,
+            "preview_audio": preview_audio,
+            "preview_audio_ready_count": ready_audio_count,
+            "total_shots": len(doc.shots),
+            "manifest_provider": manifest_data.get("provider"),
+            "manifest_exists": bool(manifest_data),
+        }
+
+    @app.get("/api/assets/{project_id}")
+    async def get_project_assets(project_id: str, script_name: str | None = None) -> dict[str, Any]:
+        _validate_safe_segment(project_id, "project_id")
+        target_script = _resolve_script_path(pack_root, default_script_path, script_name)
+        doc = load_script(target_script)
+        stage_public_dir = repo_root / "stage-renderer" / "public"
+        manifest_file = output_root / doc.project_id / "manifest.json"
+        return _inspect_stage_assets(doc, stage_public_dir, manifest_file)
+
+    @app.post("/api/assets/{project_id}/sync-preview-audio")
+    async def sync_preview_audio_to_manifest(
+        project_id: str, req: SyncPreviewAudioRequest
+    ) -> dict[str, Any]:
+        _validate_safe_segment(project_id, "project_id")
+        target_script = _resolve_script_path(pack_root, default_script_path, req.script_name)
+        doc = load_script(target_script)
+        proj_preview_dir = (preview_root / doc.project_id).resolve()
+        if preview_root not in proj_preview_dir.parents:
+            raise HTTPException(status_code=400, detail="Invalid project_id path")
+
+        missing_shots: list[str] = []
+        for s in doc.shots:
+            wp = (proj_preview_dir / f"{s.shot_id}.wav").resolve()
+            if not (preview_root in wp.parents and wp.is_file()):
+                missing_shots.append(s.shot_id)
+        if missing_shots:
+            raise HTTPException(
+                status_code=400,
+                detail=f"以下镜头缺少定稿试听音频，无法同步到 manifest：{', '.join(missing_shots)}",
+            )
+
+        chars_cfg = load_characters(pack_cfg.resolve_characters_path(pack_root))
+        out_dir = (output_root / doc.project_id).resolve()
+        out_dir.mkdir(parents=True, exist_ok=True)
+        manifest_file = (out_dir / "manifest.json").resolve()
+        existing_shots: dict[str, dict[str, Any]] = {}
+        if manifest_file.is_file():
+            try:
+                old_raw = json.loads(manifest_file.read_text(encoding="utf-8"))
+                if isinstance(old_raw, dict):
+                    for os_item in old_raw.get("shots") or []:
+                        if isinstance(os_item, dict) and os_item.get("shot_id"):
+                            existing_shots[str(os_item["shot_id"])] = os_item
+            except Exception:
+                existing_shots = {}
+
+        shots_payload: list[dict[str, Any]] = []
+        total_audio_sec = 0.0
+        for s in doc.shots:
+            wp = (proj_preview_dir / f"{s.shot_id}.wav").resolve()
+            dur, _sr = _probe_wav_meta(wp)
+            total_audio_sec += dur
+            envelope = compute_mouth_envelope(wp, fps=30)
+            old_s = existing_shots.get(s.shot_id, {})
+            char_meta = chars_cfg.characters.get(s.character)
+            display_name = char_meta.display_name if char_meta else old_s.get("display_name", s.character)
+            shot_entry: dict[str, Any] = {
+                **old_s,
+                "shot_id": s.shot_id,
+                "character": s.character,
+                "display_name": display_name,
+                "text": s.text,
+                "emotion": s.emotion,
+                "pause_after": s.pause_after,
+                "audio_path": str(wp),
+                "cached": True,
+                "duration_sec": round(dur, 3),
+                "visual_mode": s.visual_mode,
+                "image_path": s.image if s.image is not None else old_s.get("image_path"),
+                "motion_prompt": s.motion_prompt if s.motion_prompt is not None else old_s.get("motion_prompt"),
+                "use_upscale": s.use_upscale,
+                "video_clip": s.video_clip if s.video_clip is not None else old_s.get("video_clip"),
+                "mouth_envelope_fps": 30,
+                "mouth_envelope": envelope,
+            }
+            if s.stage is not None:
+                shot_entry["stage"] = s.stage.model_dump(exclude_none=True)
+            shots_payload.append(shot_entry)
+
+        manifest_payload: dict[str, Any] = {
+            "project_id": doc.project_id,
+            "title": doc.title,
+            "provider": "web_preview",
+            "aspect_ratio": doc.aspect_ratio,
+            "template": getattr(doc, "template", "split_stage_9x16"),
+            "bgm": getattr(doc, "bgm", None),
+            "default_bg": getattr(doc, "default_bg", None),
+            "total_shots": len(shots_payload),
+            "generated": 0,
+            "cached": len(shots_payload),
+            "total_audio_sec": round(total_audio_sec, 3),
+            "pending_visual_count": 0,
+            "manifest_path": str(manifest_file),
+            "shots": shots_payload,
+        }
+        tmp_manifest = out_dir / ".manifest.json.tmp"
+        tmp_manifest.write_text(json.dumps(manifest_payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp_manifest, manifest_file)
+        return {
+            "synced": True,
+            "project_id": doc.project_id,
+            "provider": "web_preview",
+            "total_shots": len(shots_payload),
+            "total_audio_sec": round(total_audio_sec, 3),
+            "manifest_path": str(manifest_file),
+        }
+
+    _ALLOWED_STAGE_ASSET_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".wav", ".mp3", ".webm", ".mp4"})
+    _MAX_UPLOAD_BYTES = 30 * 1024 * 1024
+
+    def _safe_asset_rel(rel_path: str) -> str:
+        clean = str(rel_path or "").strip().replace("\\", "/").lstrip("/")
+        if not clean or ".." in clean.split("/") or clean.startswith("/"):
+            raise HTTPException(status_code=400, detail="Invalid asset relative path")
+        if not clean.startswith("assets/"):
+            raise HTTPException(status_code=400, detail="Asset path must stay under assets/")
+        return clean
+
+    def _bind_asset_to_script(
+        target_script: Path, category: str, shot_id: str | None, rel_path: str
+    ) -> dict[str, Any]:
+        raw = yaml.safe_load(target_script.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            raise HTTPException(status_code=400, detail="Invalid script YAML")
+        if category == "bgm":
+            raw["bgm"] = rel_path
+        elif category == "bg":
+            raw["default_bg"] = rel_path
+        elif category in {"image", "video"}:
+            if not shot_id:
+                raise HTTPException(status_code=400, detail="shot_id is required for shot asset binding")
+            field = "image" if category == "image" else "video_clip"
+            matched = False
+            for item in raw.get("shots") or []:
+                if isinstance(item, dict) and str(item.get("shot_id")) == shot_id:
+                    item[field] = rel_path
+                    matched = True
+                    break
+            if not matched:
+                raise HTTPException(status_code=404, detail=f"Shot not found: {shot_id}")
+        else:
+            raise HTTPException(status_code=400, detail=f"Unsupported asset category: {category}")
+        validated = ScriptDocument.model_validate(raw)
+        tmp_path = target_script.with_suffix(target_script.suffix + ".tmp")
+        tmp_path.write_text(yaml.safe_dump(raw, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        os.replace(tmp_path, target_script)
+        return validated.model_dump(mode="json")
+
+    @app.get("/api/assets/{project_id}/library")
+    async def list_stage_asset_library(project_id: str) -> dict[str, Any]:
+        _validate_safe_segment(project_id, "project_id")
+        assets_dir = (repo_root / "stage-renderer" / "public" / "assets").resolve()
+        public_root = (repo_root / "stage-renderer" / "public").resolve()
+        files: list[dict[str, Any]] = []
+        if assets_dir.is_dir():
+            for p in sorted(assets_dir.rglob("*")):
+                if not p.is_file() or p.suffix.lower() not in _ALLOWED_STAGE_ASSET_EXTS:
+                    continue
+                if public_root not in p.resolve().parents:
+                    continue
+                rel = p.resolve().relative_to(public_root).as_posix()
+                files.append(
+                    {
+                        "path": rel,
+                        "name": p.name,
+                        "ext": p.suffix.lower(),
+                        "size_bytes": p.stat().st_size,
+                    }
+                )
+        return {"project_id": project_id, "files": files, "total": len(files)}
+
+    @app.get("/api/assets/{project_id}/file/{file_path:path}")
+    async def get_stage_asset_file(project_id: str, file_path: str) -> FileResponse:
+        _validate_safe_segment(project_id, "project_id")
+        clean = _safe_asset_rel(file_path)
+        public_root = (repo_root / "stage-renderer" / "public").resolve()
+        target = (public_root / clean).resolve()
+        if public_root not in target.parents or not target.is_file():
+            raise HTTPException(status_code=404, detail="Stage asset not found")
+        if target.suffix.lower() not in _ALLOWED_STAGE_ASSET_EXTS:
+            raise HTTPException(status_code=403, detail="Disallowed asset file extension")
+        return FileResponse(target)
+
+    @app.post("/api/assets/{project_id}/upload")
+    async def upload_stage_asset(project_id: str, req: UploadAssetRequest) -> dict[str, Any]:
+        _validate_safe_segment(project_id, "project_id")
+        clean_name = Path(req.filename).name
+        if not clean_name or ".." in clean_name or not _SAFE_SEGMENT_RE.match(clean_name):
+            raise HTTPException(status_code=400, detail="Invalid upload filename")
+        ext = Path(clean_name).suffix.lower()
+        if ext not in _ALLOWED_STAGE_ASSET_EXTS:
+            raise HTTPException(status_code=400, detail=f"Unsupported asset extension: {ext}")
+        try:
+            raw_b64 = req.content_base64.split(",", 1)[1] if "," in req.content_base64 else req.content_base64
+            data = base64.b64decode(raw_b64, validate=True)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="Invalid base64 file content") from exc
+        if len(data) == 0:
+            raise HTTPException(status_code=400, detail="Uploaded file is empty")
+        if len(data) > _MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Uploaded file exceeds 30 MB limit")
+
+        public_root = (repo_root / "stage-renderer" / "public").resolve()
+        if req.target_path:
+            rel_path = _safe_asset_rel(req.target_path)
+        else:
+            subdir_map = {"bgm": "assets/bgm", "bg": "assets/bg", "image": "assets/images", "video": "assets/videos"}
+            subdir = subdir_map.get(req.category, "assets/uploads")
+            rel_path = f"{subdir}/{clean_name}"
+        dest = (public_root / rel_path).resolve()
+        if public_root not in dest.parents:
+            raise HTTPException(status_code=400, detail="Target path escapes public directory")
+        if dest.suffix.lower() not in _ALLOWED_STAGE_ASSET_EXTS:
+            raise HTTPException(status_code=400, detail=f"Target extension not allowed: {dest.suffix}")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp_dest = dest.with_suffix(dest.suffix + ".tmp")
+        tmp_dest.write_bytes(data)
+        os.replace(tmp_dest, dest)
+
+        script_updated = False
+        if req.bind_to_script and req.category in {"bgm", "bg", "image", "video"}:
+            target_script = _resolve_script_path(pack_root, default_script_path, req.script_name)
+            _bind_asset_to_script(target_script, req.category, req.shot_id, rel_path)
+            script_updated = True
+        return {
+            "uploaded": True,
+            "path": rel_path,
+            "size_bytes": len(data),
+            "script_updated": script_updated,
+        }
+
+    @app.post("/api/assets/{project_id}/bind")
+    async def bind_stage_asset(project_id: str, req: BindAssetRequest) -> dict[str, Any]:
+        _validate_safe_segment(project_id, "project_id")
+        rel_path = _safe_asset_rel(req.asset_path)
+        public_root = (repo_root / "stage-renderer" / "public").resolve()
+        target = (public_root / rel_path).resolve()
+        if public_root not in target.parents or not target.is_file():
+            raise HTTPException(status_code=404, detail=f"Asset file not found: {rel_path}")
+        target_script = _resolve_script_path(pack_root, default_script_path, req.script_name)
+        updated_script = _bind_asset_to_script(target_script, req.category, req.shot_id, rel_path)
+        return {"bound": True, "path": rel_path, "category": req.category, "shot_id": req.shot_id, "script": updated_script}
 
     @app.get("/api/audio/{project_id}/{filename}")
     async def get_audio(project_id: str, filename: str) -> FileResponse:
@@ -832,6 +1342,25 @@ def create_app(
                         jobs.append_log(job.job_id, msg)
                         jobs.update_job(job.job_id, status="failed", stage="缺少 Remotion 依赖", detail=msg, error=msg)
                         return
+
+                    if command_runner is None:
+                        asset_report = _inspect_stage_assets(doc, stage_dir / "public", manifest_file)
+                        if not asset_report["ready"]:
+                            missing_lines = [
+                                f"- {item['label']}: {item['path']}" for item in asset_report["missing_required"]
+                            ]
+                            msg = f"缺素材 {asset_report['missing_count']} 项，已阻止渲染（不使用占位素材）"
+                            jobs.append_log(job.job_id, msg)
+                            for line in missing_lines:
+                                jobs.append_log(job.job_id, line)
+                            jobs.update_job(
+                                job.job_id,
+                                status="failed",
+                                stage="缺素材",
+                                detail=msg,
+                                error="\n".join([msg, *missing_lines]),
+                            )
+                            return
 
                     out_mp4 = output_root / doc.project_id / f"{doc.project_id}_preview.mp4"
                     out_mp4.parent.mkdir(parents=True, exist_ok=True)

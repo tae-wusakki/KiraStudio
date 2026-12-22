@@ -91,7 +91,7 @@
       border-bottom: 1px solid var(--border);
     }
     .topbar-inner {
-      max-width: 1460px;
+      max-width: 1680px;
       margin: 0 auto;
       padding: 11px 22px;
       display: flex;
@@ -184,7 +184,7 @@
 
     /* Shell container */
     .shell {
-      max-width: 1460px;
+      max-width: 1680px;
       margin: 0 auto;
       padding: 16px 22px 48px;
       display: flex;
@@ -312,11 +312,11 @@
       font-size: 11px; color: var(--text-soft);
     }
 
-    /* Layer 4: Two-Column Workspace */
+    /* Layer 4: Three-Column Workspace */
     .workspace {
       display: grid;
-      grid-template-columns: 288px minmax(0, 1fr);
-      gap: 18px;
+      grid-template-columns: 272px minmax(0, 1fr) 328px;
+      gap: 16px;
       align-items: start;
     }
     aside {
@@ -325,6 +325,9 @@
       display: flex;
       flex-direction: column;
       gap: 14px;
+    }
+    .audio-aside {
+      min-width: 0;
     }
     .content {
       display: flex;
@@ -542,31 +545,60 @@
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
-      padding: 10px 14px;
+      padding: 12px 14px;
       box-shadow: var(--shadow-sm);
     }
     .audio-mgr-card > summary {
       cursor: pointer; list-style: none;
-      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
       font-size: 13px; font-weight: 700; color: var(--text); user-select: none;
     }
     .audio-mgr-card > summary::-webkit-details-marker { display: none; }
     .audio-mgr-card[open] > summary .vt-arrow { transform: rotate(90deg); }
-    .audio-mgr-actions { display: flex; align-items: center; gap: 6px; }
+    .audio-mgr-actions { display: flex; align-items: center; gap: 4px; }
+    .audio-mgr-meta-row {
+      margin-top: 6px;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    }
     .audio-mgr-body {
-      margin-top: 10px; padding-top: 10px;
+      margin-top: 8px; padding-top: 10px;
       border-top: 1px dashed var(--border);
       display: flex; flex-direction: column; gap: 8px;
-      max-height: 280px; overflow: auto;
+      max-height: calc(100vh - 190px); overflow: auto;
     }
     .audio-mgr-item {
-      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
-      padding: 7px 10px; border-radius: 10px;
+      display: flex; flex-direction: column; gap: 6px;
+      padding: 8px 10px; border-radius: 10px;
       background: var(--panel-2); border: 1px solid var(--border);
     }
-    .audio-mgr-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
-    .audio-mgr-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .audio-mgr-item audio { height: 28px; width: 220px; max-width: 100%; }
+    .audio-mgr-left { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+    .audio-mgr-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; width: 100%; }
+    .audio-mgr-item audio { height: 28px; width: 100%; max-width: 100%; flex: 1 1 150px; min-width: 0; }
+    .audio-mgr-row-main {
+      width: 100%;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .audio-takes-drawer {
+      width: 100%; margin-top: 4px; padding-top: 6px;
+      border-top: 1px dashed var(--border);
+    }
+    .audio-takes-drawer > summary {
+      cursor: pointer; list-style: none;
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 11.5px; font-weight: 600; color: var(--text-soft); user-select: none;
+    }
+    .audio-takes-drawer > summary::-webkit-details-marker { display: none; }
+    .audio-takes-drawer[open] > summary .vt-arrow { transform: rotate(90deg); }
+    .audio-takes-list {
+      margin-top: 6px; display: flex; flex-direction: column; gap: 6px;
+      padding-left: 8px; border-left: 2px solid var(--border-strong);
+    }
+    .audio-take-row {
+      display: flex; flex-direction: column; gap: 5px;
+      padding: 6px 8px; border-radius: 8px;
+      background: var(--bg-subtle); border: 1px solid var(--border);
+    }
+    .audio-take-row audio { height: 26px; width: 100%; max-width: 100%; flex: 1 1 130px; min-width: 0; }
     .voice-tuning-body {
       margin-top: 8px; padding-top: 8px;
       border-top: 1px dashed var(--border);
@@ -781,7 +813,114 @@
       }
     }
 
+    /* Page Switcher Tabs & Stage Assets Sub-Page */
+    .page-tabs {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 3px; border-radius: 10px;
+      background: var(--bg-subtle); border: 1px solid var(--border);
+    }
+    .page-tab {
+      border: none; background: transparent; color: var(--text-soft);
+      font-size: 12.5px; font-weight: 600; padding: 5px 11px; border-radius: 8px;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .page-tab:hover { color: var(--text); }
+    .page-tab.active {
+      background: var(--panel); color: var(--text);
+      box-shadow: var(--shadow-sm);
+    }
+    .tab-badge { font-size: 10px; padding: 1px 6px; }
+    .assets-page {
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .assets-toolbar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap;
+    }
+    .assets-table-wrap { overflow-x: auto; }
+    .assets-table {
+      width: 100%; border-collapse: collapse; font-size: 12.5px;
+    }
+    .assets-table th, .assets-table td {
+      text-align: left; padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .assets-table th { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+    .asset-path-cell code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px; color: var(--text-soft);
+    }
+    .asset-row-missing td { background: var(--danger-soft); }
+    .assets-audio-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px;
+    }
+    .assets-audio-chip {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 7px 10px; border-radius: 8px;
+      background: var(--panel-2); border: 1px solid var(--border);
+    }
+    .assets-audio-chip.missing {
+      border-color: var(--danger); background: var(--danger-soft);
+    }
+    .assets-dyn-list { display: flex; flex-direction: column; gap: 8px; }
+    .asset-dyn-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      padding: 7px 10px; border-radius: 8px;
+      background: var(--panel-2); border: 1px solid var(--border);
+      font-size: 12.5px;
+    }
+    .badge.red {
+      background: var(--danger-soft); color: var(--danger); border: 1px solid transparent;
+    }
+    .assets-subpanel { flex-direction: column; gap: 14px; }
+    .inner-tabs { margin-left: 8px; }
+    .asset-actions-cell { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .asset-upload-btn { cursor: pointer; display: inline-flex; align-items: center; }
+    .asset-bind-select { max-width: 170px; font-size: 11.5px; padding: 3px 6px; }
+    .layout-editor-grid {
+      display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; align-items: start;
+    }
+    .stage-canvas-wrap { display: flex; justify-content: center; }
+    .stage-layout-canvas {
+      position: relative; width: 270px; height: 480px; overflow: hidden;
+      border-radius: 12px; border: 1px solid var(--border-strong);
+      background: var(--bg-subtle); user-select: none;
+    }
+    .stage-layout-canvas.wide { width: 480px; height: 270px; }
+    .stage-layout-bg {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    }
+    .stage-layout-bg img { width: 100%; height: 100%; object-fit: cover; }
+    .stage-missing-bg {
+      font-size: 12px; color: var(--danger); text-align: center; padding: 12px;
+      border: 1px dashed var(--danger); border-radius: 8px; background: var(--danger-soft);
+    }
+    .stage-slot {
+      position: absolute; bottom: 26px; width: 104px; min-height: 120px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+      padding: 8px; border-radius: 10px; cursor: grab; touch-action: none;
+      background: rgba(20, 24, 38, 0.72); border: 1px solid var(--accent);
+      color: #fff; font-size: 11.5px; text-align: center;
+    }
+    .stage-slot:active { cursor: grabbing; }
+    .stage-slot.left { left: 16px; }
+    .stage-slot.right { right: 16px; border-color: var(--accent-2); }
+    .slot-tag { font-size: 9.5px; letter-spacing: 0.06em; opacity: 0.78; }
+    .slot-meta { font-size: 10px; opacity: 0.85; }
+    .layout-controls-col { display: flex; flex-direction: column; gap: 12px; }
+    .layout-slot-card {
+      background: var(--panel-2); border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px;
+    }
+    .layout-slot-card h3 { margin: 0 0 8px; font-size: 12.5px; }
+
     /* Responsive */
+    @media (max-width: 1260px) {
+      .workspace { grid-template-columns: 272px minmax(0, 1fr); }
+      .audio-aside { grid-column: 1 / -1; position: static; }
+      .audio-mgr-body { max-height: 320px; }
+    }
     @media (max-width: 1160px) {
       .pipeline-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
@@ -812,6 +951,10 @@
       </div>
 
       <div class="global-controls">
+        <nav class="page-tabs" aria-label="工作台视图切换">
+          <button type="button" class="page-tab active" id="tabStudioBtn">配音抽卡</button>
+          <button type="button" class="page-tab" id="tabAssetsBtn">舞台素材 <span class="badge red tab-badge" id="assetsMissingBadge" style="display:none;">缺 0</span></button>
+        </nav>
         <div class="control-group">
           <span class="control-label">剧本</span>
           <select id="scriptSelect" title="选择剧本"></select>
@@ -922,7 +1065,7 @@
     </section>
 
     <!-- Layer 4: Main 2-Column Studio Workspace -->
-    <main class="workspace">
+    <main class="workspace" id="pageStudio">
       <aside>
         <section class="card">
           <div class="card-head">
@@ -974,24 +1117,6 @@
           <video id="previewVideo" controls></video>
         </section>
 
-        <details class="audio-mgr-card" id="audioMgrDetails">
-          <summary>
-            <span class="vt-summary-left">
-              <span class="vt-arrow">▸</span>
-              <span>已生成语音管理</span>
-              <span class="badge neutral" id="audioMgrCountBadge">0 条</span>
-              <span class="meta-note" id="audioMgrMeta">0.0s · 0 KB</span>
-            </span>
-            <span class="audio-mgr-actions">
-              <button type="button" class="btn-ghost btn-sm" id="audioMgrRefreshBtn">刷新</button>
-              <button type="button" class="btn-danger btn-sm" id="audioMgrClearBtn">清空全部</button>
-            </span>
-          </summary>
-          <div class="audio-mgr-body" id="audioMgrList">
-            <div class="meta-note">暂无已生成试听音频</div>
-          </div>
-        </details>
-
         <div class="section-toolbar">
           <div class="section-title-group">
             <h2 class="section-title">分镜与配音台词</h2>
@@ -1005,6 +1130,151 @@
 
         <div class="shot-list" id="shotList"></div>
       </section>
+
+      <aside class="audio-aside">
+        <details class="audio-mgr-card" id="audioMgrDetails" open>
+          <summary>
+            <span class="vt-summary-left">
+              <span class="vt-arrow">▸</span>
+              <span>已生成语音管理</span>
+              <span class="badge neutral" id="audioMgrCountBadge">0 条</span>
+            </span>
+            <span class="audio-mgr-actions">
+              <button type="button" class="btn-ghost btn-sm" id="audioMgrRefreshBtn">刷新</button>
+              <button type="button" class="btn-danger btn-sm" id="audioMgrClearBtn">清空</button>
+            </span>
+          </summary>
+          <div class="audio-mgr-meta-row">
+            <span class="meta-note" id="audioMgrMeta">0.0s · 0 KB</span>
+          </div>
+          <div class="audio-mgr-body" id="audioMgrList">
+            <div class="meta-note">暂无已生成试听音频</div>
+          </div>
+        </details>
+      </aside>
+    </main>
+
+    <main class="assets-page" id="pageAssets" style="display:none;">
+      <section class="card">
+        <div class="assets-toolbar">
+          <div class="section-title-group">
+            <h2 class="section-title">舞台素材与摆位</h2>
+            <span class="badge neutral" id="assetsStatusBadge">检查中…</span>
+            <span class="badge neutral" id="assetsAudioBadge">定稿配音 0 / 0</span>
+            <div class="page-tabs inner-tabs">
+              <button type="button" class="page-tab active" id="subtabChecklistBtn">素材清单与配音同步</button>
+              <button type="button" class="page-tab" id="subtabLayoutBtn">舞台摆位预览</button>
+            </div>
+          </div>
+          <div class="section-actions">
+            <button type="button" class="btn-ghost btn-sm" id="assetsRefreshBtn">刷新检查</button>
+            <button type="button" class="btn-primary btn-sm" id="assetsSyncAudioBtn" title="把右侧已定稿的 S01~S10.wav 打包写入 manifest.json 并计算 30fps 口型">同步定稿语音到 Manifest</button>
+            <button type="button" class="btn-ghost btn-sm" id="assetsBackBtn">返回配音抽卡</button>
+          </div>
+        </div>
+        <div class="meta-note" id="assetsManifestNote" style="margin-top:8px;">素材目录：stage-renderer/public</div>
+      </section>
+
+      <div id="assetsChecklistPanel" class="assets-subpanel" style="display:flex;">
+        <section class="card">
+          <div class="card-head">
+            <h2>必需舞台素材（缺素材将直接阻止渲染，不会用占位文件替代）</h2>
+          </div>
+          <div class="assets-table-wrap">
+            <table class="assets-table">
+              <thead>
+                <tr>
+                  <th>用途</th>
+                  <th>相对路径（stage-renderer/public/ 下）</th>
+                  <th>状态</th>
+                  <th>大小 / 说明</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="assetsRequiredBody">
+                <tr><td colspan="5" class="meta-note">正在检查…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2>定稿配音就绪度（output/web_preview/）</h2>
+          </div>
+          <div class="assets-audio-grid" id="assetsAudioGrid"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2>30fps 动态轨（可选）</h2>
+          </div>
+          <div class="assets-dyn-list" id="assetsDynamicList"></div>
+        </section>
+      </div>
+
+      <div id="assetsLayoutPanel" class="assets-subpanel" style="display:none;">
+        <section class="card">
+          <div class="assets-toolbar" style="margin-bottom:12px;">
+            <div class="section-title-group">
+              <label class="control-group">
+                <span class="control-label">当前镜头</span>
+                <select id="layoutShotSelect"></select>
+              </label>
+              <span class="meta-note">直接在画布拖动左右角色槽位，或用右侧参数微调后点「保存剧本」写回 YAML</span>
+            </div>
+            <div class="section-actions">
+              <button type="button" class="btn-ghost btn-sm" id="layoutApplyOneBtn">应用到本镜</button>
+              <button type="button" class="btn-primary btn-sm" id="layoutApplyAllBtn">应用到全部镜头</button>
+            </div>
+          </div>
+
+          <div class="layout-editor-grid">
+            <div class="stage-canvas-wrap">
+              <div class="stage-layout-canvas" id="stageLayoutCanvas">
+                <div class="stage-layout-bg" id="stageLayoutBg">
+                  <div class="stage-missing-bg">缺背景素材（未做占位图替换）</div>
+                </div>
+                <div class="stage-slot left" id="stageSlotLeft" title="拖动调整左槽位位置">
+                  <span class="slot-tag">LEFT</span>
+                  <strong class="slot-char-name">-</strong>
+                  <span class="slot-meta">neutral</span>
+                </div>
+                <div class="stage-slot right" id="stageSlotRight" title="拖动调整右槽位位置">
+                  <span class="slot-tag">RIGHT</span>
+                  <strong class="slot-char-name">-</strong>
+                  <span class="slot-meta">neutral</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="layout-controls-col">
+              <div class="layout-slot-card">
+                <h3>左槽位 (left)</h3>
+                <div class="vt-row">
+                  <label class="vt-field"><span>角色</span><select id="layout_left_char"></select></label>
+                  <label class="vt-field"><span>表情 emotion</span><input id="layout_left_emotion" type="text" placeholder="neutral" /></label>
+                  <label class="vt-field"><span>动作 motion</span><input id="layout_left_motion" type="text" placeholder="可选" /></label>
+                  <label class="vt-field"><span>缩放 scale</span><input id="layout_left_scale" type="number" step="0.05" min="0.2" max="3" /></label>
+                  <label class="vt-field"><span>X 偏移</span><input id="layout_left_x" type="number" step="2" /></label>
+                  <label class="vt-field"><span>Y 偏移</span><input id="layout_left_y" type="number" step="2" /></label>
+                </div>
+              </div>
+              <div class="layout-slot-card">
+                <h3>右槽位 (right)</h3>
+                <div class="vt-row">
+                  <label class="vt-field"><span>角色</span><select id="layout_right_char"></select></label>
+                  <label class="vt-field"><span>表情 emotion</span><input id="layout_right_emotion" type="text" placeholder="neutral" /></label>
+                  <label class="vt-field"><span>动作 motion</span><input id="layout_right_motion" type="text" placeholder="可选" /></label>
+                  <label class="vt-field"><span>缩放 scale</span><input id="layout_right_scale" type="number" step="0.05" min="0.2" max="3" /></label>
+                  <label class="vt-field"><span>X 偏移</span><input id="layout_right_x" type="number" step="2" /></label>
+                  <label class="vt-field"><span>Y 偏移</span><input id="layout_right_y" type="number" step="2" /></label>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
     </main>
   </div>
 
@@ -1070,6 +1340,7 @@
       synthMeta: {},
       shotTuning: {},
       openTuning: {},
+      openAudioTakes: {},
       manifestExists: false,
       previewVideoUrl: null,
       dirty: false,
@@ -1365,6 +1636,7 @@
       setDirty(false);
       renderAll();
       loadAudioLibrary();
+      loadStageAssets();
       if (!keepProgress) {
         setProgress(
           data.manifest_exists ? 100 : 0,
@@ -1387,9 +1659,13 @@
         if (!res.ok) throw new Error(await res.text());
         const data = await res.json();
         const files = Array.isArray(data.files) ? data.files : [];
+        const totalTakes = Number(data.total_takes_count || 0);
         if (badge) badge.textContent = `${data.total_files || 0} 条`;
-        const kb = ((data.total_bytes || 0) / 1024).toFixed(1);
-        if (meta) meta.textContent = `${Number(data.total_duration_sec || 0).toFixed(1)}s · ${kb} KB`;
+        const kb = (((data.total_bytes || 0) + (data.total_takes_bytes || 0)) / 1024).toFixed(1);
+        if (meta) {
+          const takesNote = totalTakes > 0 ? ` · ${totalTakes} 个历史版本` : "";
+          meta.textContent = `${Number(data.total_duration_sec || 0).toFixed(1)}s${takesNote} · ${kb} KB`;
+        }
         if (!files.length) {
           listEl.innerHTML = `<div class="meta-note">暂无已生成试听音频</div>`;
           return;
@@ -1397,19 +1673,98 @@
         listEl.innerHTML = files
           .map((f) => {
             const sizeKb = (Number(f.size_bytes || 0) / 1024).toFixed(1);
+            const takes = Array.isArray(f.takes) ? f.takes : [];
+            const isOpen = Boolean(state.openAudioTakes[f.shot_id]);
+            const drawerHtml = takes.length
+              ? `
+                <details class="audio-takes-drawer" data-takes-shot="${escapeHtml(f.shot_id)}" ${isOpen ? "open" : ""}>
+                  <summary><span class="vt-arrow">▸</span> 历史版本（${takes.length}）</summary>
+                  <div class="audio-takes-list">
+                    ${takes
+                      .map((t) => {
+                        const tkb = (Number(t.size_bytes || 0) / 1024).toFixed(1);
+                        const profTag = t.model_profile ? ` · ${escapeHtml(t.model_profile)}` : "";
+                        return `
+                          <div class="audio-take-row">
+                            <div class="audio-mgr-left">
+                              <span class="meta-note">${escapeHtml(t.modified_at || "")}${profTag} · ${Number(t.duration_sec || 0).toFixed(2)}s · ${tkb} KB</span>
+                            </div>
+                            <div class="audio-mgr-right">
+                              <audio controls preload="none" src="${escapeHtml(t.audio_url)}"></audio>
+                              <button type="button" class="btn-ghost btn-sm" data-adopt-take="${escapeHtml(t.filename)}" data-adopt-shot="${escapeHtml(f.shot_id)}">设为当前</button>
+                              <button type="button" class="btn-danger btn-sm" data-del-take="${escapeHtml(t.filename)}">删除</button>
+                            </div>
+                          </div>`;
+                      })
+                      .join("")}
+                  </div>
+                </details>`
+              : "";
             return `
               <div class="audio-mgr-item">
-                <div class="audio-mgr-left">
-                  <span class="shot-id">${escapeHtml(f.shot_id)}</span>
-                  <span class="meta-note">${escapeHtml(f.filename)} · ${Number(f.duration_sec || 0).toFixed(2)}s · ${sizeKb} KB · ${escapeHtml(f.modified_at || "")}</span>
+                <div class="audio-mgr-row-main">
+                  <div class="audio-mgr-left">
+                    <span class="shot-id">${escapeHtml(f.shot_id)}</span>
+                    <span class="meta-note">${escapeHtml(f.filename)} · ${Number(f.duration_sec || 0).toFixed(2)}s · ${sizeKb} KB · ${escapeHtml(f.modified_at || "")}</span>
+                  </div>
+                  <div class="audio-mgr-right">
+                    <audio controls preload="none" src="${escapeHtml(f.audio_url)}"></audio>
+                    <button type="button" class="btn-danger btn-sm" data-del-audio="${escapeHtml(f.filename)}" data-del-shot="${escapeHtml(f.shot_id)}">删除</button>
+                  </div>
                 </div>
-                <div class="audio-mgr-right">
-                  <audio controls preload="none" src="${escapeHtml(f.audio_url)}"></audio>
-                  <button type="button" class="btn-danger btn-sm" data-del-audio="${escapeHtml(f.filename)}" data-del-shot="${escapeHtml(f.shot_id)}">删除</button>
-                </div>
+                ${drawerHtml}
               </div>`;
           })
           .join("");
+        listEl.querySelectorAll("[data-takes-shot]").forEach((det) => {
+          det.addEventListener("toggle", () => {
+            state.openAudioTakes[det.dataset.takesShot] = det.open;
+          });
+        });
+        listEl.querySelectorAll("[data-adopt-take]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const fn = btn.dataset.adoptTake;
+            const sid = btn.dataset.adoptShot;
+            btn.disabled = true;
+            try {
+              const res = await fetch(`/api/audio/${encodeURIComponent(projectId)}/${encodeURIComponent(sid)}/adopt`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ take_filename: fn }),
+              });
+              const payload = await res.json();
+              if (!res.ok) throw new Error(payload.detail || "切换失败");
+              const shot = state.script.shots.find((s) => s.shot_id === sid);
+              if (shot) shot.audio_url = payload.audio_url;
+              renderAll();
+              await loadAudioLibrary();
+              showToast(`已将 ${sid} 切换为历史版本`, "ok");
+            } catch (err) {
+              showToast(`切换失败：${err.message}`, "danger", 3200);
+            } finally {
+              btn.disabled = false;
+            }
+          });
+        });
+        listEl.querySelectorAll("[data-del-take]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const fn = btn.dataset.delTake;
+            btn.disabled = true;
+            try {
+              const delRes = await fetch(`/api/audio/${encodeURIComponent(projectId)}/takes/${encodeURIComponent(fn)}`, {
+                method: "DELETE",
+              });
+              const payload = await delRes.json();
+              if (!delRes.ok) throw new Error(payload.detail || "删除失败");
+              await loadAudioLibrary();
+              showToast(`已删除历史版本`, "ok");
+            } catch (err) {
+              showToast(`删除失败：${err.message}`, "danger", 3200);
+            } finally {
+              btn.disabled = false;
+            }
+          });
+        });
         listEl.querySelectorAll("[data-del-audio]").forEach((btn) => {
           btn.addEventListener("click", async () => {
             const fn = btn.dataset.delAudio;
@@ -2077,6 +2432,416 @@
       setProgress(100, "已回填 Live2D 动作", `${shot.shot_id}.${slot} -> ${exp || "-"} / ${mot || "-"}（待保存）`, "warn");
       showToast(`已回填 ${shot.shot_id}.${slot}（待保存）`, "warn");
     });
+
+    function switchPage(page) {
+      const target = page === "assets" ? "assets" : "studio";
+      state.activePage = target;
+      const studioEl = $("pageStudio");
+      const assetsEl = $("pageAssets");
+      const tabStudio = $("tabStudioBtn");
+      const tabAssets = $("tabAssetsBtn");
+      if (studioEl) studioEl.style.display = target === "studio" ? "" : "none";
+      if (assetsEl) assetsEl.style.display = target === "assets" ? "flex" : "none";
+      if (tabStudio) tabStudio.classList.toggle("active", target === "studio");
+      if (tabAssets) tabAssets.classList.toggle("active", target === "assets");
+      if (target === "assets") loadStageAssets();
+    }
+
+    function fmtBytesShort(b) {
+      const n = Number(b || 0);
+      if (n <= 0) return "-";
+      if (n < 1024) return `${n} B`;
+      if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+      return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function renderStageAssets(report) {
+      const tabBadge = $("assetsMissingBadge");
+      const missingCount = Number(report?.missing_count || 0);
+      if (tabBadge) {
+        if (missingCount > 0) {
+          tabBadge.style.display = "inline-flex";
+          tabBadge.textContent = `缺 ${missingCount}`;
+        } else {
+          tabBadge.style.display = "none";
+        }
+      }
+      const statusBadge = $("assetsStatusBadge");
+      if (statusBadge) {
+        statusBadge.className = missingCount > 0 ? "badge red" : "badge green";
+        statusBadge.textContent = missingCount > 0 ? `缺素材 ${missingCount} 项` : "素材齐全";
+      }
+      const audioBadge = $("assetsAudioBadge");
+      if (audioBadge) {
+        const ready = Number(report?.preview_audio_ready_count || 0);
+        const total = Number(report?.total_shots || 0);
+        audioBadge.className = ready === total && total > 0 ? "badge green" : "badge warn";
+        audioBadge.textContent = `定稿配音 ${ready} / ${total}`;
+      }
+      const manifestNote = $("assetsManifestNote");
+      if (manifestNote) {
+        const prov = report?.manifest_provider || "未生成";
+        manifestNote.textContent = `素材目录：${report?.public_root_label || "stage-renderer/public"} · 当前 manifest 来源：${prov}`;
+      }
+      const reqBody = $("assetsRequiredBody");
+      if (reqBody) {
+        const items = Array.isArray(report?.assets) ? report.assets : [];
+        if (!items.length) {
+          reqBody.innerHTML = `<tr><td colspan="5" class="meta-note">当前剧本未配置必须素材路径</td></tr>`;
+        } else {
+          const libOptions = (state.assetLibrary || [])
+            .map((lf) => `<option value="${escapeHtml(lf.path)}">${escapeHtml(lf.path)}</option>`)
+            .join("");
+          reqBody.innerHTML = items
+            .map((a, i) => {
+              const pill = a.exists
+                ? `<span class="badge green">已就绪</span>`
+                : `<span class="badge red">缺素材</span>`;
+              const cat = escapeHtml(a.category || "image");
+              const sid = escapeHtml(a.shot_id || "");
+              const tpath = escapeHtml(a.path || "");
+              return `
+                <tr class="${a.exists ? "" : "asset-row-missing"}">
+                  <td>${escapeHtml(a.label || "-")}</td>
+                  <td class="asset-path-cell"><code>${tpath}</code></td>
+                  <td>${pill}</td>
+                  <td class="meta-note">${a.exists ? fmtBytesShort(a.size_bytes) : "缺失（未做占位替换）"}</td>
+                  <td>
+                    <div class="asset-actions-cell">
+                      <label class="btn-ghost btn-sm asset-upload-btn">上传<input type="file" hidden data-upload-idx="${i}" data-upload-cat="${cat}" data-upload-shot="${sid}" data-upload-path="${tpath}" /></label>
+                      <select class="asset-bind-select" data-bind-cat="${cat}" data-bind-shot="${sid}" ${libOptions ? "" : "disabled"}>
+                        <option value="">${libOptions ? "选已有素材…" : "库内暂无文件"}</option>
+                        ${libOptions}
+                      </select>
+                    </div>
+                  </td>
+                </tr>`;
+            })
+            .join("");
+
+          reqBody.querySelectorAll("[data-upload-idx]").forEach((inp) => {
+            inp.addEventListener("change", async () => {
+              const file = inp.files && inp.files[0];
+              if (!file || !state.script?.project_id) return;
+              const reader = new FileReader();
+              reader.onload = async () => {
+                try {
+                  const res = await fetch(`/api/assets/${encodeURIComponent(state.script.project_id)}/upload`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      filename: file.name,
+                      content_base64: String(reader.result || ""),
+                      category: inp.dataset.uploadCat,
+                      shot_id: inp.dataset.uploadShot || null,
+                      target_path: inp.dataset.uploadPath || null,
+                      script_name: state.scriptName,
+                      bind_to_script: true,
+                    }),
+                  });
+                  const payload = await res.json();
+                  if (!res.ok) throw new Error(payload.detail || "上传失败");
+                  showToast(`已上传并绑定 ${payload.path}`, "ok");
+                  await loadStageAssets();
+                  renderStageLayoutEditor();
+                } catch (err) {
+                  showToast(`上传失败：${err.message}`, "danger", 3600);
+                } finally {
+                  inp.value = "";
+                }
+              };
+              reader.readAsDataURL(file);
+            });
+          });
+
+          reqBody.querySelectorAll("[data-bind-cat]").forEach((sel) => {
+            sel.addEventListener("change", async () => {
+              const chosen = sel.value;
+              if (!chosen || !state.script?.project_id) return;
+              try {
+                const res = await fetch(`/api/assets/${encodeURIComponent(state.script.project_id)}/bind`, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    asset_path: chosen,
+                    category: sel.dataset.bindCat,
+                    shot_id: sel.dataset.bindShot || null,
+                    script_name: state.scriptName,
+                  }),
+                });
+                const payload = await res.json();
+                if (!res.ok) throw new Error(payload.detail || "绑定失败");
+                if (payload.script) state.script = payload.script;
+                showToast(`已绑定 ${chosen}`, "ok");
+                await loadStageAssets();
+                renderStageLayoutEditor();
+              } catch (err) {
+                showToast(`绑定失败：${err.message}`, "danger", 3600);
+              } finally {
+                sel.value = "";
+              }
+            });
+          });
+        }
+      }
+      const dynEl = $("assetsDynamicList");
+      if (dynEl) {
+        const tracks = Array.isArray(report?.dynamic_tracks) ? report.dynamic_tracks : [];
+        dynEl.innerHTML = tracks.length
+          ? tracks
+              .map(
+                (t) => `
+                  <div class="asset-dyn-row">
+                    <span>${escapeHtml(t.label)}</span>
+                    <code class="meta-note">${escapeHtml(t.path)}</code>
+                    <span class="badge ${t.exists ? "green" : "neutral"}">${t.exists ? "已就绪" : "未生成（可选）"}</span>
+                  </div>`
+              )
+              .join("")
+          : `<div class="meta-note">无</div>`;
+      }
+      const audioGrid = $("assetsAudioGrid");
+      if (audioGrid) {
+        const list = Array.isArray(report?.preview_audio) ? report.preview_audio : [];
+        audioGrid.innerHTML = list
+          .map(
+            (a) => `
+              <div class="assets-audio-chip ${a.exists ? "ok" : "missing"}">
+                <span class="shot-id">${escapeHtml(a.shot_id)}</span>
+                <span class="meta-note">${a.exists ? `${Number(a.duration_sec || 0).toFixed(2)}s` : "缺定稿音频"}</span>
+              </div>`
+          )
+          .join("");
+      }
+      state.lastAssetReport = report;
+      renderStageLayoutEditor();
+    }
+
+    function switchAssetsSubtab(tab) {
+      const target = tab === "layout" ? "layout" : "checklist";
+      state.assetsSubtab = target;
+      const cl = $("assetsChecklistPanel");
+      const ly = $("assetsLayoutPanel");
+      const bCl = $("subtabChecklistBtn");
+      const bLy = $("subtabLayoutBtn");
+      if (cl) cl.style.display = target === "checklist" ? "flex" : "none";
+      if (ly) ly.style.display = target === "layout" ? "flex" : "none";
+      if (bCl) bCl.classList.toggle("active", target === "checklist");
+      if (bLy) bLy.classList.toggle("active", target === "layout");
+      if (target === "layout") renderStageLayoutEditor();
+    }
+
+    function ensureSlotObj(shot, side) {
+      if (!shot.stage) shot.stage = {};
+      if (!shot.stage[side]) {
+        shot.stage[side] = {
+          character: shot.character || (state.characters[0]?.key || ""),
+          emotion: shot.emotion || "neutral",
+          speaking: side === "left",
+          motion: "",
+          scale: 1.0,
+          offset_x: 0,
+          offset_y: 0,
+        };
+      }
+      const sl = shot.stage[side];
+      if (sl.scale == null) sl.scale = 1.0;
+      if (sl.offset_x == null) sl.offset_x = 0;
+      if (sl.offset_y == null) sl.offset_y = 0;
+      return sl;
+    }
+
+    function renderStageLayoutEditor() {
+      const sel = $("layoutShotSelect");
+      const canvas = $("stageLayoutCanvas");
+      if (!sel || !canvas || !state.script?.shots?.length) return;
+      const prevIdx = Number(sel.value || 0);
+      sel.innerHTML = state.script.shots
+        .map((s, i) => `<option value="${i}">${escapeHtml(s.shot_id)} · ${escapeHtml(s.character)}</option>`)
+        .join("");
+      const idx = Math.max(0, Math.min(prevIdx, state.script.shots.length - 1));
+      sel.value = String(idx);
+      const shot = state.script.shots[idx];
+      const isWide = String(state.script.aspect_ratio || "9:16") === "16:9";
+      canvas.classList.toggle("wide", isWide);
+
+      const bgInfo = (state.lastAssetReport?.assets || []).find((a) => a.category === "bg");
+      const shotImgInfo = (state.lastAssetReport?.assets || []).find((a) => a.category === "image" && a.shot_id === shot.shot_id);
+      const bgCandidate = shotImgInfo?.exists ? shotImgInfo : bgInfo?.exists ? bgInfo : null;
+      const bgEl = $("stageLayoutBg");
+      if (bgEl) {
+        if (bgCandidate) {
+          bgEl.innerHTML = `<img src="/api/assets/${encodeURIComponent(state.script.project_id)}/file/${encodeURI(bgCandidate.path)}" alt="stage bg" />`;
+        } else {
+          bgEl.innerHTML = `<div class="stage-missing-bg">缺背景素材（未做占位图替换）</div>`;
+        }
+      }
+
+      const charOpts = (chosen) =>
+        state.characters
+          .map((c) => `<option value="${escapeHtml(c.key)}" ${c.key === chosen ? "selected" : ""}>${escapeHtml(c.display_name)} (${escapeHtml(c.key)})</option>`)
+          .join("");
+
+      ["left", "right"].forEach((side) => {
+        const sl = ensureSlotObj(shot, side);
+        const box = $(side === "left" ? "stageSlotLeft" : "stageSlotRight");
+        if (box) {
+          box.style.transform = `translate(${Number(sl.offset_x || 0)}px, ${Number(sl.offset_y || 0)}px) scale(${Number(sl.scale || 1)})`;
+          box.querySelector(".slot-char-name").textContent = sl.character || "-";
+          box.querySelector(".slot-meta").textContent = `${sl.emotion || "neutral"}${sl.motion ? ` · ${sl.motion}` : ""}`;
+        }
+        const cEl = $(`layout_${side}_char`);
+        const eEl = $(`layout_${side}_emotion`);
+        const mEl = $(`layout_${side}_motion`);
+        const sEl = $(`layout_${side}_scale`);
+        const xEl = $(`layout_${side}_x`);
+        const yEl = $(`layout_${side}_y`);
+        if (cEl) cEl.innerHTML = charOpts(sl.character);
+        if (eEl) eEl.value = sl.emotion || "neutral";
+        if (mEl) mEl.value = sl.motion || "";
+        if (sEl) sEl.value = String(Number(sl.scale || 1).toFixed(2));
+        if (xEl) xEl.value = String(Math.round(Number(sl.offset_x || 0)));
+        if (yEl) yEl.value = String(Math.round(Number(sl.offset_y || 0)));
+      });
+    }
+
+    function bindStageLayoutDrag(side) {
+      const box = $(side === "left" ? "stageSlotLeft" : "stageSlotRight");
+      if (!box || box.dataset.dragBound) return;
+      box.dataset.dragBound = "1";
+      let startX = 0;
+      let startY = 0;
+      let origX = 0;
+      let origY = 0;
+      box.addEventListener("pointerdown", (e) => {
+        const idx = Number($("layoutShotSelect")?.value || 0);
+        const shot = state.script?.shots?.[idx];
+        if (!shot) return;
+        const sl = ensureSlotObj(shot, side);
+        startX = e.clientX;
+        startY = e.clientY;
+        origX = Number(sl.offset_x || 0);
+        origY = Number(sl.offset_y || 0);
+        box.setPointerCapture(e.pointerId);
+      });
+      box.addEventListener("pointermove", (e) => {
+        if (!box.hasPointerCapture(e.pointerId)) return;
+        const idx = Number($("layoutShotSelect")?.value || 0);
+        const shot = state.script?.shots?.[idx];
+        if (!shot) return;
+        const sl = ensureSlotObj(shot, side);
+        sl.offset_x = Math.round(origX + (e.clientX - startX));
+        sl.offset_y = Math.round(origY + (e.clientY - startY));
+        box.style.transform = `translate(${sl.offset_x}px, ${sl.offset_y}px) scale(${Number(sl.scale || 1)})`;
+        const xEl = $(`layout_${side}_x`);
+        const yEl = $(`layout_${side}_y`);
+        if (xEl) xEl.value = String(sl.offset_x);
+        if (yEl) yEl.value = String(sl.offset_y);
+      });
+      box.addEventListener("pointerup", (e) => {
+        if (box.hasPointerCapture(e.pointerId)) box.releasePointerCapture(e.pointerId);
+      });
+    }
+
+    bindStageLayoutDrag("left");
+    bindStageLayoutDrag("right");
+    if ($("subtabChecklistBtn")) $("subtabChecklistBtn").addEventListener("click", () => switchAssetsSubtab("checklist"));
+    if ($("subtabLayoutBtn")) $("subtabLayoutBtn").addEventListener("click", () => switchAssetsSubtab("layout"));
+    if ($("layoutShotSelect")) $("layoutShotSelect").addEventListener("change", () => renderStageLayoutEditor());
+    ["left", "right"].forEach((side) => {
+      ["char", "emotion", "motion", "scale", "x", "y"].forEach((f) => {
+        const el = $(`layout_${side}_${f}`);
+        if (!el) return;
+        el.addEventListener("input", () => {
+          const idx = Number($("layoutShotSelect")?.value || 0);
+          const shot = state.script?.shots?.[idx];
+          if (!shot) return;
+          const sl = ensureSlotObj(shot, side);
+          if (f === "char") sl.character = el.value;
+          else if (f === "emotion") sl.emotion = el.value;
+          else if (f === "motion") sl.motion = el.value.trim() || null;
+          else if (f === "scale") sl.scale = Math.max(0.2, Math.min(3.0, Number(el.value) || 1.0));
+          else if (f === "x") sl.offset_x = Number(el.value) || 0;
+          else if (f === "y") sl.offset_y = Number(el.value) || 0;
+          renderStageLayoutEditor();
+        });
+      });
+    });
+    if ($("layoutApplyOneBtn")) {
+      $("layoutApplyOneBtn").addEventListener("click", () => {
+        setDirty(true);
+        showToast("已更新本镜摆位（请点击「保存剧本」写回 YAML）", "warn");
+      });
+    }
+    if ($("layoutApplyAllBtn")) {
+      $("layoutApplyAllBtn").addEventListener("click", () => {
+        const idx = Number($("layoutShotSelect")?.value || 0);
+        const src = state.script?.shots?.[idx];
+        if (!src?.stage) return;
+        state.script.shots.forEach((s) => {
+          s.stage = JSON.parse(JSON.stringify(src.stage));
+        });
+        setDirty(true);
+        showToast(`已将 ${src.shot_id} 的站位与缩放应用到全部 ${state.script.shots.length} 镜（待保存）`, "warn");
+      });
+    }
+
+    async function loadStageAssets() {
+      if (!state.script || !state.script.project_id) return;
+      const pid = state.script.project_id;
+      const qs = state.scriptName ? `?script_name=${encodeURIComponent(state.scriptName)}` : "";
+      try {
+        const [res, libRes] = await Promise.all([
+          fetch(`/api/assets/${encodeURIComponent(pid)}${qs}`),
+          fetch(`/api/assets/${encodeURIComponent(pid)}/library`),
+        ]);
+        if (!res.ok) throw new Error(await res.text());
+        const report = await res.json();
+        if (libRes.ok) {
+          const libData = await libRes.json();
+          state.assetLibrary = Array.isArray(libData.files) ? libData.files : [];
+        } else {
+          state.assetLibrary = [];
+        }
+        renderStageAssets(report);
+      } catch (err) {
+        const reqBody = $("assetsRequiredBody");
+        if (reqBody) {
+          reqBody.innerHTML = `<tr><td colspan="5" class="meta-note">读取素材状态失败：${escapeHtml(err.message)}</td></tr>`;
+        }
+      }
+    }
+
+    if ($("tabStudioBtn")) $("tabStudioBtn").addEventListener("click", () => switchPage("studio"));
+    if ($("tabAssetsBtn")) $("tabAssetsBtn").addEventListener("click", () => switchPage("assets"));
+    if ($("assetsBackBtn")) $("assetsBackBtn").addEventListener("click", () => switchPage("studio"));
+    if ($("assetsRefreshBtn")) $("assetsRefreshBtn").addEventListener("click", () => loadStageAssets());
+    if ($("assetsSyncAudioBtn")) {
+      $("assetsSyncAudioBtn").addEventListener("click", async () => {
+        if (!state.script || !state.script.project_id) return;
+        const btn = $("assetsSyncAudioBtn");
+        btn.disabled = true;
+        try {
+          const res = await fetch(`/api/assets/${encodeURIComponent(state.script.project_id)}/sync-preview-audio`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ script_name: state.scriptName }),
+          });
+          const payload = await res.json();
+          if (!res.ok) throw new Error(payload.detail || "同步失败");
+          state.manifestExists = true;
+          updatePipelineSummary();
+          await loadStageAssets();
+          showToast(`已将 ${payload.total_shots} 条定稿配音同步到 manifest.json`, "ok", 3000);
+          setProgress(100, "已同步定稿配音", `provider=web_preview · ${payload.total_shots} 句 · ${payload.total_audio_sec}s`, "ok");
+        } catch (err) {
+          showToast(`同步失败：${err.message}`, "danger", 3600);
+          setProgress(0, "同步失败", err.message, "danger");
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    }
 
     loadState().catch((err) => setProgress(0, "初始化失败", err.message, "danger"));
   </script>

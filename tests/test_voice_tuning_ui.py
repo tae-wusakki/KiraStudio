@@ -229,6 +229,20 @@ def test_audio_manager_list_delete_clear(tmp_path: Path) -> None:
             },
         )
         assert r.status_code == 200
+        assert r.json()["take_filename"].startswith(f"{sid}__")
+
+    # 对 S01 再抽一版，验证保留多版本历史 take 且支持 adopt / 单条删除
+    r_s01_v2 = client.post(
+        "/api/shots/S01/synth",
+        json={
+            "provider": "mock",
+            "text": "测试第二版",
+            "character": first_char,
+            "project_id": project_id,
+        },
+    )
+    assert r_s01_v2.status_code == 200
+    s01_take_v2 = r_s01_v2.json()["take_filename"]
 
     list_resp = client.get(f"/api/audio/{project_id}")
     assert list_resp.status_code == 200
@@ -236,9 +250,26 @@ def test_audio_manager_list_delete_clear(tmp_path: Path) -> None:
     assert list_data["total_files"] == 2
     assert [f["filename"] for f in list_data["files"]] == ["S01.wav", "S02.wav"]
     assert list_data["total_bytes"] > 0
+    s01_item = list_data["files"][0]
+    assert s01_item["takes_count"] == 2
+    first_take_fn = s01_item["takes"][-1]["filename"]
+    assert client.get(f"/api/audio/{project_id}/takes/{first_take_fn}").status_code == 200
 
+    # 采用旧版 take
+    adopt_resp = client.post(
+        f"/api/audio/{project_id}/S01/adopt",
+        json={"take_filename": first_take_fn},
+    )
+    assert adopt_resp.status_code == 200
+    adopt_data = adopt_resp.json()
+    assert adopt_data["adopted"] is True
+    assert adopt_data["take_filename"] == first_take_fn
+
+    # 安全校验 & 删除单条历史 take
     assert client.delete(f"/api/audio/{project_id}/not_wav.txt").status_code == 400
     assert client.delete("/api/audio/../S01.wav").status_code in (400, 404)
+    assert client.delete(f"/api/audio/{project_id}/takes/{s01_take_v2}").status_code == 200
+    assert client.get(f"/api/audio/{project_id}").json()["files"][0]["takes_count"] == 1
 
     del_resp = client.delete(f"/api/audio/{project_id}/S01.wav")
     assert del_resp.status_code == 200
@@ -249,5 +280,7 @@ def test_audio_manager_list_delete_clear(tmp_path: Path) -> None:
 
     clear_resp = client.post(f"/api/audio/{project_id}/clear")
     assert clear_resp.status_code == 200
-    assert clear_resp.json()["deleted_count"] == 1
-    assert client.get(f"/api/audio/{project_id}").json()["total_files"] == 0
+    assert clear_resp.json()["deleted_count"] >= 1
+    final_list = client.get(f"/api/audio/{project_id}").json()
+    assert final_list["total_files"] == 0
+    assert final_list["total_takes_count"] == 0

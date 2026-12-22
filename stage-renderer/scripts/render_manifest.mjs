@@ -94,5 +94,26 @@ if (chromeExe && fs.existsSync(chromeExe)) {
 }
 remotionArgs.push("--codec=h264", "--log=info");
 
+// Strict asset pre-check: never substitute placeholders for missing stage assets.
+const publicRoot = path.join(projectRoot, "public");
+const missingAssets = [];
+const checkAsset = (rel, label) => {
+  if (!rel || typeof rel !== "string") return;
+  const full = path.join(publicRoot, rel);
+  if (!fs.existsSync(full)) {
+    missingAssets.push(`${label}: ${rel}`);
+  }
+};
+checkAsset(manifest.bgm, "BGM");
+checkAsset(manifest.default_bg, "默认背景");
+for (const shot of manifest.shots || []) {
+  checkAsset(shot.image_path, `${shot.shot_id} 画面`);
+  checkAsset(shot.video_clip, `${shot.shot_id} 视频片段`);
+}
+if (missingAssets.length > 0) {
+  console.error("MISSING_ASSETS:\n" + missingAssets.map((m) => `  - ${m}`).join("\n"));
+  process.exit(1);
+}
+
 console.log(`Rendering Remotion composition ${compositionId} -> ${outArg}`);
 execFileSync(process.execPath, remotionArgs, { cwd: projectRoot, stdio: "inherit" });
