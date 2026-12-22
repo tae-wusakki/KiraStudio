@@ -3,7 +3,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class VisualMode(str, Enum):
@@ -64,6 +64,30 @@ class PropItem(BaseModel):
     at_sec: float = Field(default=0.0, ge=0.0)
 
 
+CameraFraming = Literal["wide", "medium", "close_up", "extreme_closeup", "hard_cut_closeup"]
+CameraMove = Literal["none", "slow_push", "shift_return", "slow_pan", "dutch_left", "dutch_right"]
+CameraTarget = Literal["auto", "left", "right", "center"]
+
+_CAMERA_FRAMINGS = frozenset({"wide", "medium", "close_up", "extreme_closeup", "hard_cut_closeup"})
+_CAMERA_MOVES = frozenset({"none", "slow_push", "shift_return", "slow_pan", "dutch_left", "dutch_right"})
+
+
+class CameraSpec(BaseModel):
+    """Director DSL 相机规格：景别 + 运镜预设（支持字符串简写与对象形式）。"""
+
+    framing: CameraFraming = Field(default="wide", description="景别预设")
+    move: CameraMove = Field(default="none", description="运镜预设")
+    target: CameraTarget = Field(default="auto", description="聚焦目标（auto 自动跟随说话人）")
+    intensity: float = Field(default=1.0, ge=0.2, le=2.0, description="运镜/景别强度系数")
+    transition_frames: int = Field(default=8, ge=0, le=60, description="景别过渡帧数（hard_cut_closeup 强制为 0）")
+
+    @model_validator(mode="after")
+    def _enforce_hard_cut(self) -> CameraSpec:
+        if self.framing == "hard_cut_closeup":
+            self.transition_frames = 0
+        return self
+
+
 class DirectorCue(BaseModel):
     """Director DSL 首批导演原语：推近特写 / 抢话叠入 / 冷场留白。"""
 
@@ -113,6 +137,40 @@ class Shot(BaseModel):
     props: list[PropItem] = Field(default_factory=list, description="下半屏贴纸道具列表")
     sfx: list[SfxCue] = Field(default_factory=list, description="音效踩点列表")
     director: list[DirectorCue] = Field(default_factory=list, description="Director DSL 导演原语列表")
+    camera: CameraSpec | None = Field(default=None, description="Director DSL 相机规格（景别 + 运镜预设）")
+
+    @field_validator("camera", mode="before")
+    @classmethod
+    def _normalize_camera(cls, v: Any) -> Any:
+        if v is None:
+            return None
+        if isinstance(v, str):
+            key = v.strip().lower()
+            if not key:
+                return None
+            if key in _CAMERA_FRAMINGS:
+                return {"framing": key}
+            if key in _CAMERA_MOVES:
+                return {"move": key}
+            raise ValueError(
+                f"Unsupported camera shorthand: '{v}' (allowed framings: {sorted(_CAMERA_FRAMINGS)}, moves: {sorted(_CAMERA_MOVES)})"
+            )
+        if isinstance(v, (dict, CameraSpec)):
+            return v
+        raise ValueError(f"Unsupported camera specification type: {type(v).__name__}")
+
+    def resolve_effective_camera(self) -> CameraSpec | None:
+        """返回生效相机规格；若未显式写 camera 但存在旧版 director close_up，则自动兼容转换。"""
+        if self.camera is not None:
+            return self.camera
+        for cue in self.director:
+            if cue.type == "close_up":
+                raw_target = (cue.target or "auto").strip().lower()
+                safe_target: CameraTarget = (
+                    raw_target if raw_target in {"auto", "left", "right", "center"} else "auto"  # type: ignore[assignment]
+                )
+                return CameraSpec(framing="close_up", move="none", target=safe_target)
+        return None
 
     @field_validator("director", mode="before")
     @classmethod

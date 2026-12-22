@@ -1,4 +1,5 @@
 from .models import (
+    CameraSpec,
     CharacterConfig,
     CharactersRegistry,
     ComfyUISettings,
@@ -16,6 +17,7 @@ from .models import (
 from .loader import load_characters, load_script, load_settings
 
 __all__ = [
+    "CameraSpec",
     "CharacterConfig",
     "CharactersRegistry",
     "ComfyUISettings",

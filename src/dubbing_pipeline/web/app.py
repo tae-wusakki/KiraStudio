@@ -98,6 +98,7 @@ class ShotEditPayload(BaseModel):
     props: list[dict[str, Any]] = Field(default_factory=list)
     sfx: list[dict[str, Any]] = Field(default_factory=list)
     director: list[Any] = Field(default_factory=list)
+    camera: str | dict[str, Any] | None = Field(default=None)
 
 
 class ScriptSaveRequest(BaseModel):

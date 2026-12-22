@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from dubbing_pipeline.audio import compute_mouth_envelope, split_subtitle_chunks
 from dubbing_pipeline.parser import (
+    CameraSpec,
     CharactersRegistry,
     DirectorCue,
     PropItem,
@@ -65,6 +66,7 @@ class ShotArtifact(BaseModel):
     props: list[PropItem] = Field(default_factory=list)
     sfx: list[SfxCue] = Field(default_factory=list)
     director: list[DirectorCue] = Field(default_factory=list)
+    camera: CameraSpec | None = None
     timeline_start_sec: float = 0.0
     timeline_end_sec: float = 0.0
     overlap_sec: float = 0.0
@@ -315,6 +317,7 @@ class PipelineRunner:
             props=shot.props,
             sfx=shot.sfx,
             director=shot.director,
+            camera=shot.resolve_effective_camera(),
         )
         return shot_idx, artifact
 

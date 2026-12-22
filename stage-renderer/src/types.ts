@@ -44,6 +44,31 @@ export interface PropItem {
   at_sec: number;
 }
 
+export type CameraFraming =
+  | "wide"
+  | "medium"
+  | "close_up"
+  | "extreme_closeup"
+  | "hard_cut_closeup";
+
+export type CameraMove =
+  | "none"
+  | "slow_push"
+  | "shift_return"
+  | "slow_pan"
+  | "dutch_left"
+  | "dutch_right";
+
+export type CameraTarget = "auto" | "left" | "right" | "center";
+
+export interface CameraSpec {
+  framing?: CameraFraming;
+  move?: CameraMove;
+  target?: CameraTarget;
+  intensity?: number;
+  transition_frames?: number;
+}
+
 export interface DirectorCue {
   type: "close_up" | "overlap" | "dead_air";
   target?: string | null;
@@ -79,6 +104,7 @@ export interface ShotArtifact {
   props: PropItem[];
   sfx: SfxCue[];
   director?: DirectorCue[];
+  camera?: CameraSpec | string | null;
   timeline_start_sec?: number;
   timeline_end_sec?: number;
   overlap_sec?: number;

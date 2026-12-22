@@ -1,0 +1,85 @@
+title: "Director DSL Camera System Demo"
+project_id: "demo_camera_dsl"
+template: "split_stage_9x16"
+aspect_ratio: "9:16"
+default_pause_after: 0.3
+default_bg: "assets/bg/bg_studio.png"
+
+shots:
+  - shot_id: "S01"
+    character: "sora"
+    emotion: "neutral"
+    lang: "zh"
+    text: "开场先用全景定场，今天演示新的相机预设系统。"
+    visual_mode: "stage_2d"
+    camera:
+      framing: "wide"
+      move: "slow_push"
+      target: "auto"
+    stage:
+      left:
+        character: "sora"
+        emotion: "neutral"
+        speaking: true
+      right:
+        character: "hana"
+        emotion: "happy"
+        speaking: false
+
+  - shot_id: "S02"
+    character: "hana"
+    emotion: "surprised"
+    lang: "zh"
+    text: "等等？！你真的要把镜头直接硬切怼脸吗？！"
+    visual_mode: "stage_2d"
+    camera: "hard_cut_closeup"
+    stage:
+      left:
+        character: "sora"
+        emotion: "neutral"
+        speaking: false
+      right:
+        character: "hana"
+        emotion: "surprised"
+        speaking: true
+
+  - shot_id: "S03"
+    character: "sora"
+    emotion: "frustrated"
+    lang: "zh"
+    text: "这种吐槽桥段当然要配上一点荷兰角左倾才够味。"
+    visual_mode: "stage_2d"
+    camera:
+      framing: "close_up"
+      move: "dutch_left"
+      target: "left"
+      intensity: 1.0
+    stage:
+      left:
+        character: "sora"
+        emotion: "frustrated"
+        speaking: true
+      right:
+        character: "hana"
+        emotion: "happy"
+        speaking: false
+
+  - shot_id: "S04"
+    character: "hana"
+    emotion: "happy"
+    lang: "zh"
+    text: "好吧，最后用偏移移回给观众留个舒服的收尾。"
+    visual_mode: "stage_2d"
+    camera:
+      framing: "medium"
+      move: "shift_return"
+      target: "right"
+    stage:
+      left:
+        character: "sora"
+        emotion: "neutral"
+        speaking: false
+      right:
+        character: "hana"
+        emotion: "happy"
+        speaking: true

@@ -6,6 +6,7 @@ from typing import Any
 import yaml
 
 from dubbing_pipeline.parser import (
+    CameraSpec,
     DirectorCue,
     PropItem,
     ScriptDocument,
@@ -23,6 +24,22 @@ _CLIMAX_TAG_RE = re.compile(r"\[(?:高潮|climax)\]", re.I)
 _OVERLAP_KEYWORDS = ("等等", "别", "喂", "不对", "ちょっと", "待って", "おい")
 _DEAD_AIR_KEYWORDS = ("……", "...", "——")
 _COFFEE_KEYWORDS = ("咖啡", "コーヒー", "茶", "お茶", "coffee", "tea")
+_STRONG_CONFRONT_KEYWORDS = ("？！", "?!", "!?")
+_TENSION_KEYWORDS = ("不对", "难道", "怎么可能", "认真的吗", "まさか", "ありえない")
+
+
+def _infer_camera(text: str, emotion: str, side: str) -> CameraSpec:
+    """按台词情绪/标点自动分配克制的景别与运镜预设。"""
+    target: Any = side if side in ("left", "right", "center") else "auto"
+    if any(k in text for k in _STRONG_CONFRONT_KEYWORDS):
+        return CameraSpec(framing="hard_cut_closeup", move="none", target=target, transition_frames=0)
+    if any(k in text for k in _DEAD_AIR_KEYWORDS) or emotion == "sigh":
+        return CameraSpec(framing="medium", move="slow_push", target=target)
+    if emotion == "frustrated" or any(k in text for k in _TENSION_KEYWORDS):
+        return CameraSpec(framing="close_up", move="dutch_left", target=target)
+    if ("！" in text or "!" in text) and len(text) >= 4:
+        return CameraSpec(framing="close_up", move="none", target=target)
+    return CameraSpec(framing="wide", move="none", target="auto")
 
 
 def _infer_emotion(text: str) -> str:
@@ -139,6 +156,7 @@ def enrich_dialogue_to_script(
                 stage=stage,
                 props=props,
                 director=cues,
+                camera=_infer_camera(text, emotion, side),
             )
         )
 

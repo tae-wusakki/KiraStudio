@@ -13,12 +13,20 @@ import argparse
 import json
 import math
 import shutil
+import subprocess
+import sys
 import wave
 import os
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
+
+_SRC_DIR = Path(__file__).resolve().parents[2] / "src"
+if str(_SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(_SRC_DIR))
+
+from dubbing_pipeline.video.camera import evaluate_camera_frame, normalize_camera_spec
 
 FPS = 30
 SPLIT_Y = 980
@@ -253,6 +261,7 @@ def main() -> None:
     tape_palette = [(244, 182, 194, 205), (181, 216, 235, 205), (232, 210, 166, 205), (201, 182, 228, 205)]
 
     cursor_f = 0
+    camera_segments: list[dict] = []
     for s in m["shots"]:
         audio_f = max(1, round(float(s["duration_sec"]) * FPS))
         pause_f = max(0, round(float(s.get("pause_after", 0)) * FPS))
@@ -261,6 +270,29 @@ def main() -> None:
         end_f = cursor_f + dur_f
         start_sec = start_f / FPS
         dur_sec = dur_f / FPS
+
+        stage_obj = s.get("stage") or {}
+        if (stage_obj.get("left") or {}).get("speaking"):
+            active_speaker_side = "left"
+        elif (stage_obj.get("right") or {}).get("speaking"):
+            active_speaker_side = "right"
+        else:
+            active_speaker_side = "center"
+        cam_spec = normalize_camera_spec(s.get("camera"), s.get("director"))
+        resolved_target = active_speaker_side if cam_spec.target == "auto" else cam_spec.target
+        cam_seg = {
+            "shot_id": s["shot_id"],
+            "start_frame": start_f,
+            "duration_frames": dur_f,
+            "framing": cam_spec.framing,
+            "move": cam_spec.move,
+            "target": cam_spec.target,
+            "resolved_target": resolved_target,
+            "active_speaker_side": active_speaker_side,
+            "intensity": cam_spec.intensity,
+            "transition_frames": cam_spec.transition_frames,
+        }
+        camera_segments.append(cam_seg)
 
         shot_timings.append({
             "shot_id": s["shot_id"],
@@ -397,6 +429,82 @@ def main() -> None:
 
     # Merge consecutive shots with identical theater_bg into continuous V1 clips (+2f tail pad to prevent Resolve 1f gaps)
     merged_bg_items = merge_consecutive_backgrounds(shot_timings, fps=FPS)
+    cam_by_shot = {seg["shot_id"]: seg for seg in camera_segments}
+
+    def render_camera_bg_mov(
+        top_img: Image.Image,
+        bot_img: Image.Image,
+        segs: list[dict],
+        out_mov: Path,
+        pad_frames: int = 2,
+    ) -> None:
+        cmd = [
+            "ffmpeg", "-y", "-loglevel", "error",
+            "-f", "rawvideo", "-pix_fmt", "rgb24",
+            "-s", f"{W}x{H}", "-r", str(FPS),
+            "-i", "pipe:0",
+            "-c:v", "png", "-pix_fmt", "rgba",
+            "-an", str(out_mov),
+        ]
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+        assert proc.stdin is not None
+        cx, cy = W * 0.5, SPLIT_Y * 0.5
+        last_bytes = b""
+        try:
+            for seg in segs:
+                seg_dur = int(seg["duration_frames"])
+                is_dyn = seg["move"] != "none" or seg["framing"] != "wide"
+                if not is_dyn:
+                    frame_canvas = Image.new("RGB", (W, H), (255, 255, 255))
+                    frame_canvas.paste(top_img, (0, 0))
+                    frame_canvas.paste(bot_img, (0, SPLIT_Y))
+                    ImageDraw.Draw(frame_canvas).rectangle((0, SPLIT_Y - 4, W, SPLIT_Y + 4), fill=(252, 240, 245))
+                    raw = frame_canvas.tobytes()
+                    for _ in range(seg_dur):
+                        proc.stdin.write(raw)
+                    last_bytes = raw
+                    continue
+
+                for f_idx in range(seg_dur):
+                    cam = evaluate_camera_frame(
+                        seg,
+                        f_idx,
+                        seg_dur,
+                        W,
+                        SPLIT_Y,
+                        active_speaker_side=seg.get("active_speaker_side", "center"),
+                    )
+                    rad = math.radians(cam.rotate_deg)
+                    cos_a = math.cos(rad)
+                    sin_a = math.sin(rad)
+                    inv_s = 1.0 / max(1e-6, cam.scale)
+                    a = cos_a * inv_s
+                    b = sin_a * inv_s
+                    d = -sin_a * inv_s
+                    e = cos_a * inv_s
+                    c = cx - (a * (cx + cam.tx) + b * (cy + cam.ty))
+                    f = cy - (d * (cx + cam.tx) + e * (cy + cam.ty))
+                    warped_top = top_img.transform(
+                        (W, SPLIT_Y),
+                        Image.Transform.AFFINE,
+                        (a, b, c, d, e, f),
+                        resample=Image.Resampling.BICUBIC,
+                    )
+                    frame_canvas = Image.new("RGB", (W, H), (255, 255, 255))
+                    frame_canvas.paste(warped_top, (0, 0))
+                    frame_canvas.paste(bot_img, (0, SPLIT_Y))
+                    ImageDraw.Draw(frame_canvas).rectangle((0, SPLIT_Y - 4, W, SPLIT_Y + 4), fill=(252, 240, 245))
+                    last_bytes = frame_canvas.tobytes()
+                    proc.stdin.write(last_bytes)
+            for _ in range(max(0, pad_frames)):
+                if last_bytes:
+                    proc.stdin.write(last_bytes)
+        finally:
+            proc.stdin.close()
+            stderr_out = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
+            rc = proc.wait()
+            if rc != 0:
+                raise RuntimeError(f"ffmpeg camera BG render failed (exit={rc}): {stderr_out}")
 
     for idx_bg, b in enumerate(merged_bg_items, start=1):
         mode = b["theater_bg"]
@@ -405,8 +513,20 @@ def main() -> None:
             bg_png = bundle_dir / "01_background" / "bg_notebook_1080x1920.png"
         mov_name = f"BG{idx_bg:02d}_{mode}_{b['duration_frames']}f.mov"
         mov_rel = f"01_background/clips/{mov_name}"
-        # Render +2 padding frames so Resolve never hits a 1-frame short read at clip boundaries
-        make_exact_mov(bg_png, bundle_dir / mov_rel, b["duration_frames"] + 2)
+        group_segs = [cam_by_shot[sid] for sid in b["shot_ids"] if sid in cam_by_shot]
+        has_dynamic_cam = any(seg["move"] != "none" or seg["framing"] != "wide" for seg in group_segs)
+        if has_dynamic_cam and group_segs:
+            bot_png = bundle_dir / "01_background" / f"bottom_{mode}_1080x940.png"
+            if not bot_png.exists():
+                bot_png = bundle_dir / "01_background" / "bottom_notebook_1080x940.png"
+            with Image.open(bot_png) as _bot_im:
+                bot_rgb = _bot_im.convert("RGB")
+                render_camera_bg_mov(top_bg, bot_rgb, group_segs, bundle_dir / mov_rel, pad_frames=2)
+            b["camera_baked"] = True
+        else:
+            # Render +2 padding frames so Resolve never hits a 1-frame short read at clip boundaries
+            make_exact_mov(bg_png, bundle_dir / mov_rel, b["duration_frames"] + 2)
+            b["camera_baked"] = False
         b["resolve_file"] = mov_rel
 
     # Audio output
@@ -448,6 +568,7 @@ def main() -> None:
         "total_frames": total_frames,
         "total_duration_sec": round(total_sec, 4),
         "split_y": SPLIT_Y,
+        "camera_segments": camera_segments,
         "tracks": {
             "background": merged_bg_items,
             "shots": shot_timings,

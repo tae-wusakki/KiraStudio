@@ -11,6 +11,11 @@ import {
   useVideoConfig,
 } from "remotion";
 import type { DirectorCue, ManifestData, ShotArtifact, StageSlot } from "./types";
+import {
+  cameraStateToCssTransform,
+  evaluateCameraFrame,
+  resolveCameraSpec,
+} from "./camera/evaluateCamera";
 
 const FPS = 30;
 
@@ -69,8 +74,7 @@ const GalgameCharacter: React.FC<{
   slot: StageSlot;
   side: "left" | "right" | "center";
   rms: number;
-  closeUpCue?: DirectorCue;
-}> = ({ slot, side, rms, closeUpCue }) => {
+}> = ({ slot, side, rms }) => {
   const frame = useCurrentFrame();
   const fadeIn = interpolate(frame, [0, 8], [0, 1], { extrapolateRight: "clamp" });
   const mouth = pickMouth(rms, slot.speaking);
@@ -78,11 +82,7 @@ const GalgameCharacter: React.FC<{
     toPublicPath(slot.image) ||
     toPublicPath(`assets/chars/${slot.character}_${mouth}.png`);
 
-  const targetMatch =
-    closeUpCue &&
-    (!closeUpCue.target || closeUpCue.target === "auto" || closeUpCue.target === side) &&
-    slot.speaking;
-  const zoom = targetMatch ? closeUpCue?.zoom || 1.22 : slot.speaking ? 1.04 : 0.96;
+  const zoom = slot.speaking ? 1.04 : 0.96;
   const brightness = slot.speaking ? 1.0 : 0.78;
 
   const positionStyle: React.CSSProperties =
@@ -118,10 +118,11 @@ const GalgameCharacter: React.FC<{
 
 const GalgameShotView: React.FC<{
   shot: ShotArtifact;
+  durationFrames: number;
   defaultBg?: string | null;
-}> = ({ shot, defaultBg }) => {
+}> = ({ shot, durationFrames, defaultBg }) => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const { fps, width, height } = useVideoConfig();
   const sec = frame / fps;
   const envIdx = Math.min(
     Math.max(0, Math.floor(sec * (shot.mouth_envelope_fps || 30))),
@@ -132,6 +133,23 @@ const GalgameShotView: React.FC<{
   const bgSrc = toPublicPath(shot.background || defaultBg || "assets/bg/bg_studio.png");
   const closeUpCue = findCue(shot.director, "close_up");
   const deadAirCue = findCue(shot.director, "dead_air");
+  const resolvedCam = resolveCameraSpec(shot.camera, shot.director);
+  const activeSpeakerSide: "left" | "right" | "center" = shot.stage?.left?.speaking
+    ? "left"
+    : shot.stage?.right?.speaking
+    ? "right"
+    : "center";
+  const cameraState = evaluateCameraFrame(
+    shot.camera,
+    frame,
+    durationFrames,
+    width || 1920,
+    height || 1080,
+    activeSpeakerSide,
+    shot.director
+  );
+  const cameraTransform = cameraStateToCssTransform(cameraState);
+  const isTightFraming = resolvedCam.framing !== "wide" || Boolean(closeUpCue);
   const activeChunk =
     shot.subtitle_chunks.find((c) => sec >= c.start_sec && sec <= c.end_sec) ||
     shot.subtitle_chunks[shot.subtitle_chunks.length - 1];
@@ -139,35 +157,47 @@ const GalgameShotView: React.FC<{
   const isDeadAir = Boolean(deadAirCue && sec >= shot.duration_sec);
 
   return (
-    <AbsoluteFill style={{ backgroundColor: "#141824" }}>
-      {/* Full-screen backdrop or ComfyUI I2V climax clip */}
-      {shot.video_clip ? (
-        <OffthreadVideo
-          src={toPublicPath(shot.video_clip)!}
-          style={{ width: "100%", height: "100%", objectFit: "cover" }}
-        />
-      ) : bgSrc ? (
-        <Img
-          src={bgSrc}
-          style={{
-            width: "100%",
-            height: "100%",
-            objectFit: "cover",
-            filter: closeUpCue ? "blur(3px) brightness(0.92)" : "none",
-          }}
-        />
-      ) : null}
+    <AbsoluteFill style={{ backgroundColor: "#141824", overflow: "hidden" }}>
+      {/* Camera Rig: wraps backdrop + character sprites only; dialog box & badges stay static */}
+      <div
+        data-camera-rig="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          transform: cameraTransform,
+          transformOrigin: "center center",
+          willChange: "transform",
+        }}
+      >
+        {/* Full-screen backdrop or ComfyUI I2V climax clip */}
+        {shot.video_clip ? (
+          <OffthreadVideo
+            src={toPublicPath(shot.video_clip)!}
+            style={{ width: "100%", height: "100%", objectFit: "cover" }}
+          />
+        ) : bgSrc ? (
+          <Img
+            src={bgSrc}
+            style={{
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              filter: isTightFraming ? "blur(3px) brightness(0.92)" : "none",
+            }}
+          />
+        ) : null}
 
-      {/* Characters */}
-      {shot.stage?.left && (
-        <GalgameCharacter slot={shot.stage.left} side="left" rms={rms} closeUpCue={closeUpCue} />
-      )}
-      {shot.stage?.right && (
-        <GalgameCharacter slot={shot.stage.right} side="right" rms={rms} closeUpCue={closeUpCue} />
-      )}
-      {shot.stage?.center && (
-        <GalgameCharacter slot={shot.stage.center} side="center" rms={rms} closeUpCue={closeUpCue} />
-      )}
+        {/* Characters */}
+        {shot.stage?.left && (
+          <GalgameCharacter slot={shot.stage.left} side="left" rms={rms} />
+        )}
+        {shot.stage?.right && (
+          <GalgameCharacter slot={shot.stage.right} side="right" rms={rms} />
+        )}
+        {shot.stage?.center && (
+          <GalgameCharacter slot={shot.stage.center} side="center" rms={rms} />
+        )}
+      </div>
 
       {/* Dead-air subtle badge */}
       {isDeadAir && (
@@ -239,7 +269,7 @@ export const GalgameStage: React.FC<{ manifest: ManifestData }> = ({ manifest })
     <AbsoluteFill>
       {items.map(({ shot, startFrame, durationFrames }) => (
         <Sequence key={shot.shot_id} from={startFrame} durationInFrames={durationFrames}>
-          <GalgameShotView shot={shot} defaultBg={manifest.default_bg} />
+          <GalgameShotView shot={shot} durationFrames={durationFrames} defaultBg={manifest.default_bg} />
         </Sequence>
       ))}
     </AbsoluteFill>

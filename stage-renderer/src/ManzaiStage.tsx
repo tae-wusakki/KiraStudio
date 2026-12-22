@@ -21,6 +21,10 @@ import {
   simulateSplitStage,
   type SplitPropPose,
 } from "./physics/simulateSplitStage";
+import {
+  cameraStateToCssTransform,
+  evaluateCameraFrame,
+} from "./camera/evaluateCamera";
 
 const FPS = 30;
 const SPLIT_Y = 980;
@@ -42,9 +46,6 @@ function getCharacterSprite(character: string, emotion: string, rms: number, spe
     const safeEmotion = VALID_EMOTIONS.has(emotion) ? emotion : "neutral";
     const mouth = !speaking || rms < 0.16 ? "closed" : rms < 0.45 ? "mid" : "open";
     return toPublicPath(`assets/sprites/${character}/${safeEmotion}_${mouth}.png`)!;
-  }
-  if (character === "mutsumi") {
-    return toPublicPath("assets/chars/sora_closed.png")!;
   }
   if (!speaking || rms < 0.16) {
     return toPublicPath(`assets/chars/${character}_closed.png`)!;
@@ -793,6 +794,21 @@ export const ManzaiStage: React.FC<{ manifest: ManifestData }> = ({ manifest }) 
   const bgSrc = toPublicPath(shot.background || manifest.default_bg || "assets/bg/circle_room.png");
   const isComfyClip = shot.visual_mode === "comfy_i2v" || shot.visual_mode === "comfy_lipsync";
   const videoClipSrc = shot.video_clip ? toPublicPath(shot.video_clip) : null;
+  const activeSpeakerSide: "left" | "right" | "center" = shot.stage?.left?.speaking
+    ? "left"
+    : shot.stage?.right?.speaking
+    ? "right"
+    : "center";
+  const cameraState = evaluateCameraFrame(
+    shot.camera,
+    localFrame,
+    activeItem.durationFrames,
+    1080,
+    SPLIT_Y,
+    activeSpeakerSide,
+    shot.director
+  );
+  const cameraTransform = cameraStateToCssTransform(cameraState);
 
   const getDynamicClipSrc = (side: "left" | "right"): string | null => {
     if (manifest.dynamic_video_tracks) return null;
@@ -878,6 +894,18 @@ export const ManzaiStage: React.FC<{ manifest: ManifestData }> = ({ manifest }) 
               backgroundColor: "#242024",
             }}
           >
+            <div
+              data-camera-rig="true"
+              style={{
+                position: "absolute",
+                inset: 0,
+                width: 1080,
+                height: SPLIT_Y,
+                transform: cameraTransform,
+                transformOrigin: "center center",
+                willChange: "transform",
+              }}
+            >
             {bgSrc && (
               <Img
                 src={bgSrc}
@@ -968,6 +996,7 @@ export const ManzaiStage: React.FC<{ manifest: ManifestData }> = ({ manifest }) 
                 splitMode
               />
             )}
+            </div>
           </div>
 
           {/* 下半屏：独立小剧场区 (y = 980 ~ 1920px) */}

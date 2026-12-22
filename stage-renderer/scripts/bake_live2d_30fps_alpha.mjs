@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { chromium } from "playwright-core";
+import { evaluateCameraFrame } from "./camera_math.mjs";
 
 const PROJECT_ROOT = path.resolve(import.meta.dirname, "..");
 const REPO_ROOT = path.resolve(PROJECT_ROOT, "..");
@@ -27,6 +28,13 @@ const OUT_DIR = getArg(
 
 const QUICK_S01_OUT = getArg("--quick-s01", null);
 const QUICK_MOUTH_OUT = getArg("--quick-mouth", null);
+
+const STAGE_W = 1080;
+const STAGE_SPLIT_Y = 980;
+const CHAR_CENTER_LAYOUT = {
+  left: { centerX: 284.4, centerY: 544.0 },
+  right: { centerX: 792.0, centerY: 544.0 },
+};
 
 const CANVAS_W = 720;
 const CANVAS_H = 1008;
@@ -338,7 +346,7 @@ const BAKER_HTML = `<!doctype html>
       };
     };
 
-    function compositeWithOutline(fx) {
+    function compositeWithOutline(fx, cam) {
       const glC = window.__glCanvas;
       const mC = window.__maskCanvas;
       const mCtx = window.__maskCtx;
@@ -361,6 +369,14 @@ const BAKER_HTML = `<!doctype html>
         return window.__outCanvas.toDataURL("image/png");
       }
       oCtx.save();
+      if (cam && (Math.abs((cam.scale || 1) - 1) > 1e-6 || Math.abs(cam.tx || 0) > 1e-6 || Math.abs(cam.ty || 0) > 1e-6 || Math.abs(cam.rotateDeg || 0) > 1e-6)) {
+        const px = cam.pivotX;
+        const py = cam.pivotY;
+        oCtx.translate(px + (cam.tx || 0), py + (cam.ty || 0));
+        oCtx.rotate(((cam.rotateDeg || 0) * Math.PI) / 180.0);
+        oCtx.scale(cam.scale || 1, cam.scale || 1);
+        oCtx.translate(-px, -py);
+      }
       oCtx.globalAlpha = alpha;
       oCtx.filter = brightness !== 1 ? "brightness(" + brightness.toFixed(3) + ")" : "none";
       const anchorX = ${CANVAS_W} * 0.5;
@@ -382,7 +398,7 @@ const BAKER_HTML = `<!doctype html>
       return window.__outCanvas.toDataURL("image/png");
     };
 
-    window.__renderBatch = async function({ charKey, allowClosedEyes, mouthSamples, startIdx, midCuesByFrame, emotion, transitionCfg }) {
+    window.__renderBatch = async function({ charKey, allowClosedEyes, mouthSamples, startIdx, midCuesByFrame, emotion, transitionCfg, cameraSamples }) {
       const app = window.__app;
       const model = window.__models[charKey];
       const mm = model.internalModel && model.internalModel.motionManager;
@@ -479,7 +495,7 @@ const BAKER_HTML = `<!doctype html>
           }
           fx = { alpha, offsetX, scale, brightness };
         }
-        out.push(compositeWithOutline(fx));
+        out.push(compositeWithOutline(fx, cameraSamples ? cameraSamples[j] : null));
       }
       return { frames: out, idleRestarts, cueHits, hairStats, mouthReadback };
     };
@@ -836,12 +852,33 @@ async function main() {
         let totalIdleRestarts = 0;
         let totalCueHits = 0;
         let shotMouthAll = [];
+        const activeSpeakerSide = shot.stage?.left?.speaking
+          ? "left"
+          : shot.stage?.right?.speaking
+          ? "right"
+          : "center";
+        const sideCenter = CHAR_CENTER_LAYOUT[side] || CHAR_CENTER_LAYOUT.left;
+        const pivotX = STAGE_W * 0.5 - (sideCenter.centerX - CANVAS_W * 0.5);
+        const pivotY = STAGE_SPLIT_Y * 0.5 - (sideCenter.centerY - CANVAS_H * 0.5);
         const BATCH = 25;
         for (let idx = 0; idx < nFrames; idx += BATCH) {
           const slice = allMouth.slice(idx, idx + BATCH);
+          const camSlice = [];
+          for (let j = 0; j < slice.length; j++) {
+            const cam = evaluateCameraFrame(
+              shot.camera,
+              idx + j,
+              nFrames,
+              STAGE_W,
+              STAGE_SPLIT_Y,
+              activeSpeakerSide,
+              shot.director
+            );
+            camSlice.push({ ...cam, pivotX, pivotY });
+          }
           const res = await page.evaluate(
             (a) => window.__renderBatch(a),
-            { charKey: ck, allowClosedEyes, mouthSamples: slice, startIdx: idx, midCuesByFrame, emotion: slot.emotion, transitionCfg }
+            { charKey: ck, allowClosedEyes, mouthSamples: slice, startIdx: idx, midCuesByFrame, emotion: slot.emotion, transitionCfg, cameraSamples: camSlice }
           );
           totalIdleRestarts += res.idleRestarts;
           totalCueHits += res.cueHits;
