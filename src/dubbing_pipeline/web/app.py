@@ -20,7 +20,7 @@ from dubbing_pipeline.packs import load_pack
 from dubbing_pipeline.parser import ScriptDocument, load_characters, load_script, load_settings
 from dubbing_pipeline.pipeline.runner import PipelineRunner, ShotArtifact, create_tts_provider
 from dubbing_pipeline.providers import TTSRequest
-from dubbing_pipeline.providers.gpt_sovits import detect_text_lang
+from dubbing_pipeline.providers.gpt_sovits import DEFAULT_MODEL_PROFILES, detect_text_lang
 from dubbing_pipeline.web.jobs import JobManager, parse_remotion_progress
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -110,11 +110,20 @@ class ScriptSaveRequest(BaseModel):
 class SynthLineRequest(BaseModel):
     provider: str = Field(default="mock")
     text: str = Field(..., min_length=1)
+    tts_text: str | None = Field(default=None)
     character: str = Field(..., min_length=1)
     emotion: str = Field(default="neutral")
     lang: str | None = Field(default=None)
     speed: float = Field(default=1.0, gt=0.25, le=2.5)
+    model_profile: str | None = Field(default=None)
+    temperature: float | None = Field(default=None, ge=0.1, le=1.5)
+    top_k: int | None = Field(default=None, ge=1, le=50)
+    top_p: float | None = Field(default=None, ge=0.1, le=1.0)
     project_id: str = Field(default="demo_sample")
+
+
+class VoiceProfileUpdateRequest(BaseModel):
+    model_profile: str = Field(..., min_length=1)
 
 
 class RunEpisodeRequest(BaseModel):
@@ -135,6 +144,17 @@ def _load_voice_refs_safe(refs_path: Path) -> dict[str, Any]:
     if not refs_path.is_file():
         return {"default_api_url": "http://127.0.0.1:9880", "default_text_lang": "zh", "characters": {}}
     return json.loads(refs_path.read_text(encoding="utf-8"))
+
+
+def _list_model_profiles(voice_refs: dict[str, Any]) -> list[str]:
+    profiles: list[str] = list(DEFAULT_MODEL_PROFILES.keys())
+    user_profiles = voice_refs.get("model_profiles")
+    if isinstance(user_profiles, dict):
+        for k in user_profiles.keys():
+            name = str(k).strip()
+            if name and name not in profiles:
+                profiles.append(name)
+    return profiles
 
 
 def _validate_safe_segment(value: str, field_name: str = "segment") -> str:
@@ -305,6 +325,7 @@ def create_app(
             "manifest_exists": manifest_file.is_file(),
             "preview_video_url": f"/api/video/{doc.project_id}/{preview_mp4.name}" if preview_mp4.is_file() else None,
             "characters": characters_list,
+            "model_profiles": _list_model_profiles(voice_refs),
             "providers": ["mock", "gpt_sovits"],
         }
 
@@ -366,6 +387,43 @@ def create_app(
             "shot_count": len(validated.shots),
         }
 
+    @app.post("/api/characters/{char_key}/voice_profile")
+    async def update_character_voice_profile(char_key: str, req: VoiceProfileUpdateRequest) -> dict[str, Any]:
+        _validate_safe_segment(char_key, "char_key")
+        voice_refs_path = pack_cfg.resolve_voice_refs_path(pack_root)
+        if not voice_refs_path.is_file():
+            raise HTTPException(status_code=404, detail="voice_refs.json not found")
+        data = _load_voice_refs_safe(voice_refs_path)
+        chars = data.get("characters")
+        if not isinstance(chars, dict) or char_key not in chars or not isinstance(chars[char_key], dict):
+            raise HTTPException(status_code=404, detail=f"Character not found in voice_refs.json: {char_key}")
+        available_profiles = _list_model_profiles(data)
+        target_profile = req.model_profile.strip()
+        if target_profile not in available_profiles:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unknown model_profile '{target_profile}' (available: {', '.join(available_profiles)})",
+            )
+        chars[char_key]["model_profile"] = target_profile
+        chars[char_key].pop("gpt_weights_path", None)
+        chars[char_key].pop("sovits_weights_path", None)
+
+        json_text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+        fd, tmp_name = tempfile.mkstemp(prefix=".vr_", suffix=".json.tmp", dir=str(voice_refs_path.parent))
+        tmp_path = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(json_text)
+            os.replace(str(tmp_path), str(voice_refs_path))
+        except Exception:
+            tmp_path.unlink(missing_ok=True)
+            raise
+        return {
+            "status": "updated",
+            "character": char_key,
+            "model_profile": target_profile,
+        }
+
     @app.post("/api/shots/{shot_id}/synth")
     async def synth_shot(shot_id: str, req: SynthLineRequest) -> dict[str, Any]:
         _validate_safe_segment(shot_id, "shot_id")
@@ -376,13 +434,42 @@ def create_app(
         voice_refs_path = pack_cfg.resolve_voice_refs_path(pack_root)
         voice_refs = _load_voice_refs_safe(voice_refs_path)
         char_ref = (voice_refs.get("characters") or {}).get(req.character) or {}
+        raw_text = (req.tts_text or "").strip() or req.text
+        used_text = raw_text.replace("/", "").strip() or req.text.replace("/", "")
         matched_emotion_ref, effective_profile = _match_emotion_ref_meta(char_ref, req.emotion)
-        model_profile = effective_profile if char_ref else ("mock" if req.provider == "mock" else "default")
+        available_profiles = _list_model_profiles(voice_refs)
+        override_profile = req.model_profile.strip() if req.model_profile else None
+        if override_profile and override_profile != "default":
+            if override_profile not in available_profiles:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Unknown model_profile '{override_profile}' (available: {', '.join(available_profiles)})",
+                )
+            effective_profile = override_profile
+        else:
+            override_profile = None
+        model_profile = (
+            effective_profile if (char_ref or override_profile) else ("mock" if req.provider == "mock" else "default")
+        )
+        passthrough_auto = bool(req.lang and req.lang.strip().lower() == "auto")
         resolved_lang = detect_text_lang(
-            req.text,
+            used_text,
             explicit_lang=req.lang,
             default_lang=str(char_ref.get("text_lang") or voice_refs.get("default_text_lang") or "zh"),
+            passthrough_auto=passthrough_auto,
         )
+
+        extra_params: dict[str, Any] = {}
+        if passthrough_auto:
+            extra_params["passthrough_auto"] = True
+        if override_profile:
+            extra_params["model_profile"] = override_profile
+        if req.temperature is not None:
+            extra_params["temperature"] = float(req.temperature)
+        if req.top_k is not None:
+            extra_params["top_k"] = int(req.top_k)
+        if req.top_p is not None:
+            extra_params["top_p"] = float(req.top_p)
 
         settings = load_settings(resolved_settings_path)
         provider = _get_provider(req.provider, settings, voice_refs_path)
@@ -390,11 +477,12 @@ def create_app(
             shot_id=shot_id,
             character=req.character,
             voice_id=req.character,
-            text=req.text.replace("/", ""),
+            text=used_text,
             emotion=req.emotion,
             lang=resolved_lang,
             speed=req.speed,
             audio_format="wav",
+            extra_params=extra_params,
         )
 
         t0 = time.perf_counter()
@@ -419,6 +507,7 @@ def create_app(
             "model_profile": model_profile if req.provider == "gpt_sovits" else "mock-sine",
             "matched_emotion_ref": matched_emotion_ref,
             "resolved_lang": resolved_lang,
+            "used_text": used_text,
             "duration_sec": res.duration_sec,
             "sample_rate": res.sample_rate,
             "elapsed_sec": elapsed,

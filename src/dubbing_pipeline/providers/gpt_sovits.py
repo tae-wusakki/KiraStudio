@@ -40,13 +40,19 @@ class GPTSoVITSError(RuntimeError):
     """本地 GPT-SoVITS API 调用异常。"""
 
 
-def detect_text_lang(text: str, explicit_lang: str | None = None, default_lang: str = "zh") -> str:
-    """判定台词语种：显式 zh/ja 优先，否则按假名占比自动判定。"""
+def detect_text_lang(
+    text: str,
+    explicit_lang: str | None = None,
+    default_lang: str = "zh",
+    passthrough_auto: bool = False,
+) -> str:
+    """判定台词语种：显式 zh/ja/en/all_zh/all_ja 直接透传；auto 默认按假名判定（兼容旧契约），passthrough_auto=True 时透传 auto。"""
     if explicit_lang:
         norm = explicit_lang.strip().lower()
-        if norm in ("zh", "ja"):
-            return norm
-        if norm != "auto":
+        if norm == "auto":
+            if passthrough_auto:
+                return "auto"
+        else:
             return norm
     kana_count = len(_KANA_RE.findall(text))
     total_count = len(_CJK_OR_KANA_RE.findall(text))
@@ -192,8 +198,21 @@ class GPTSoVITSProvider(TTSProvider):
 
     async def synthesize(self, req: TTSRequest) -> TTSResult:
         ref, _matched_emotion_ref = self.resolve_character_ref(req.character, req.emotion)
+        extra = dict(req.extra_params) if req.extra_params else {}
+        override_profile = extra.pop("model_profile", None)
+        passthrough_auto = bool(extra.pop("passthrough_auto", False))
+        effective_ref = dict(ref)
+        if override_profile:
+            effective_ref["model_profile"] = str(override_profile).strip()
+            effective_ref.pop("gpt_weights_path", None)
+            effective_ref.pop("sovits_weights_path", None)
         default_char_lang = str(ref.get("text_lang") or self.default_text_lang)
-        resolved_lang = detect_text_lang(req.text, explicit_lang=req.lang, default_lang=default_char_lang)
+        resolved_lang = detect_text_lang(
+            req.text,
+            explicit_lang=req.lang,
+            default_lang=default_char_lang,
+            passthrough_auto=passthrough_auto,
+        )
         payload: dict[str, Any] = {
             "text": req.text,
             "text_lang": resolved_lang,
@@ -204,8 +223,9 @@ class GPTSoVITSProvider(TTSProvider):
             "speed_factor": float(req.speed),
             "streaming_mode": False,
         }
-        if req.extra_params:
-            payload.update(req.extra_params)
+        for k, v in extra.items():
+            if v is not None:
+                payload[k] = v
 
         url = f"{self.base_url}/tts"
 
@@ -214,7 +234,7 @@ class GPTSoVITSProvider(TTSProvider):
                 last_exc: Exception | None = None
                 for attempt in range(self.max_retries + 1):
                     try:
-                        await self._ensure_weights(client, ref, req.shot_id)
+                        await self._ensure_weights(client, effective_ref, req.shot_id)
                         resp = await client.post(url, json=payload)
                         if resp.status_code in (500, 502, 503, 504) and attempt < self.max_retries:
                             await asyncio.sleep(0.5 * (2**attempt))

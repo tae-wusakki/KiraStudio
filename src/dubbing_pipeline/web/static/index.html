@@ -517,6 +517,41 @@
       background: var(--bg-subtle);
       border-radius: 10px;
     }
+    .char-profile-select {
+      font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 999px;
+      background: var(--panel); color: var(--text); border: 1px solid var(--border-strong);
+      cursor: pointer; max-width: 112px;
+    }
+    .voice-tuning {
+      margin: 0 0 10px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--panel-2);
+      padding: 6px 10px;
+    }
+    .voice-tuning > summary {
+      cursor: pointer; list-style: none;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 12px; font-weight: 600; color: var(--text-soft); user-select: none;
+    }
+    .voice-tuning > summary::-webkit-details-marker { display: none; }
+    .vt-summary-left { display: inline-flex; align-items: center; gap: 6px; }
+    .vt-arrow { display: inline-block; transition: transform 0.15s ease; }
+    .voice-tuning[open] > summary .vt-arrow { transform: rotate(90deg); }
+    .voice-tuning-body {
+      margin-top: 8px; padding-top: 8px;
+      border-top: 1px dashed var(--border);
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .vt-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; }
+    .vt-field {
+      display: flex; flex-direction: column; gap: 4px;
+      font-size: 11px; color: var(--muted);
+    }
+    .vt-field input, .vt-field select {
+      padding: 5px 8px; font-size: 12px; border-radius: 8px;
+      background: var(--bg-subtle); color: var(--text); border: 1px solid var(--border);
+    }
     .shot-bottom {
       display: flex; align-items: center; justify-content: space-between;
       gap: 10px; flex-wrap: wrap;
@@ -984,7 +1019,10 @@
       scriptName: null,
       script: null,
       characters: [],
+      modelProfiles: ["v2", "v2Pro", "v2ProPlus"],
       synthMeta: {},
+      shotTuning: {},
+      openTuning: {},
       manifestExists: false,
       previewVideoUrl: null,
       dirty: false,
@@ -1164,6 +1202,15 @@
         return;
       }
 
+      const profileChoices = (current) => {
+        const list = state.modelProfiles.includes(current) || !current
+          ? state.modelProfiles
+          : [current, ...state.modelProfiles];
+        return list
+          .map((p) => `<option value="${escapeHtml(p)}" ${p === current ? "selected" : ""}>${escapeHtml(p)}</option>`)
+          .join("");
+      };
+
       $("charList").innerHTML = filtered
         .slice(0, 50)
         .map((c) => {
@@ -1176,7 +1223,7 @@
                   <span class="char-name">${escapeHtml(c.display_name)}</span>
                   ${inScript ? `<span class="badge green">本集</span>` : ""}
                 </div>
-                <span class="badge">${escapeHtml(c.model_profile)}</span>
+                <select class="char-profile-select" data-char-profile="${escapeHtml(c.key)}" title="切换并持久化写入该角色的默认底模">${profileChoices(c.model_profile)}</select>
               </div>
               <div class="char-meta">
                 <span><code>${escapeHtml(c.key)}</code></span>
@@ -1186,6 +1233,31 @@
             </div>`;
         })
         .join("");
+
+      $("charList").querySelectorAll("[data-char-profile]").forEach((sel) => {
+        sel.addEventListener("change", async () => {
+          const charKey = sel.dataset.charProfile;
+          const nextProfile = sel.value;
+          sel.disabled = true;
+          try {
+            const res = await fetch(`/api/characters/${encodeURIComponent(charKey)}/voice_profile`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ model_profile: nextProfile }),
+            });
+            const payload = await res.json();
+            if (!res.ok) throw new Error(payload.detail || "底模切换失败");
+            const target = state.characters.find((c) => c.key === charKey);
+            if (target) target.model_profile = payload.model_profile;
+            showToast(`${charKey} 默认底模已设为 ${payload.model_profile}`, "ok");
+          } catch (err) {
+            showToast(`底模切换失败：${err.message}`, "danger", 3200);
+            renderCharacterList();
+          } finally {
+            sel.disabled = false;
+          }
+        });
+      });
     }
 
     async function pollJob(jobId, kind = "") {
@@ -1238,6 +1310,9 @@
       state.scriptName = data.script_name;
       state.script = data.script;
       state.characters = data.characters;
+      state.modelProfiles = Array.isArray(data.model_profiles) && data.model_profiles.length
+        ? data.model_profiles
+        : ["v2", "v2Pro", "v2ProPlus"];
       state.manifestExists = Boolean(data.manifest_exists);
       showPreviewVideo(data.preview_video_url);
       setDirty(false);
@@ -1276,11 +1351,16 @@
 
       const langOptions = (selected) =>
         [
-          ["auto", "auto（自动）"],
+          ["auto", "auto（中英混读）"],
           ["zh", "zh（中文）"],
           ["ja", "ja（日语）"],
         ]
           .map(([v, label]) => `<option value="${v}" ${(selected || "auto") === v ? "selected" : ""}>${label}</option>`)
+          .join("");
+
+      const tempProfileOptions = (selected) =>
+        [`<option value="" ${!selected ? "selected" : ""}>跟随角色默认</option>`]
+          .concat(state.modelProfiles.map((p) => `<option value="${escapeHtml(p)}" ${selected === p ? "selected" : ""}>${escapeHtml(p)}</option>`))
           .join("");
 
       const emotionOptions = (selected) =>
@@ -1303,6 +1383,14 @@
           const audioHtml = s.audio_url
             ? `<audio controls preload="metadata" src="${escapeHtml(s.audio_url)}"></audio>`
             : `<span class="badge neutral">点击右侧「重生成」试听</span>`;
+          const tune = state.shotTuning[s.shot_id] || {};
+          const tuneTags = [];
+          if (s.tts_text) tuneTags.push("已设读法");
+          if (s.speed && Number(s.speed) !== 1) tuneTags.push(`语速 ${s.speed}`);
+          if (tune.model_profile) tuneTags.push(`试听 ${tune.model_profile}`);
+          if (tune.temperature !== "" && tune.temperature != null) tuneTags.push(`temp ${tune.temperature}`);
+          const tuneSummary = tuneTags.length ? tuneTags.join(" · ") : "默认参数";
+          const isOpen = state.openTuning[s.shot_id] ? "open" : "";
           return `
             <article class="shot-card" data-idx="${idx}" data-shot-id="${escapeHtml(s.shot_id)}" style="--char-accent:${color};">
               <div class="shot-top">
@@ -1323,6 +1411,40 @@
                 </div>
               </div>
               <textarea data-field="text" placeholder="输入台词内容…">${escapeHtml(s.text)}</textarea>
+              <details class="voice-tuning" ${isOpen}>
+                <summary>
+                  <span class="vt-summary-left"><span class="vt-arrow">▸</span>配音精调 / 读法（谐音 · 语速 · 底模试听 · 采样）</span>
+                  <span class="meta-note">${escapeHtml(tuneSummary)}</span>
+                </summary>
+                <div class="voice-tuning-body">
+                  <label class="vt-field" title="实际送给配音模型的朗读文本，留空则直接念上方字幕正文；可把英文词改成中文谐音">
+                    <span>实际朗读文本 tts_text（留空则念字幕正文，可填谐音）</span>
+                    <input type="text" data-field="tts_text" placeholder="例如：呼诶诶…… / 怎么找不到了（可把英文词写成谐音）" value="${escapeHtml(s.tts_text || "")}" />
+                  </label>
+                  <div class="vt-row">
+                    <label class="vt-field" title="语速倍率（0.6–1.4），保存剧本后同步生效">
+                      <span>语速 speed</span>
+                      <input type="number" step="0.05" min="0.6" max="1.4" data-field="speed" placeholder="1.0" value="${s.speed != null ? escapeHtml(s.speed) : ""}" />
+                    </label>
+                    <label class="vt-field" title="仅用于单句 A/B 试听，不改 voice_refs.json；好听后再到左侧角色栏切换持久化">
+                      <span>单句底模试听</span>
+                      <select data-tune="model_profile">${tempProfileOptions(tune.model_profile || "")}</select>
+                    </label>
+                    <label class="vt-field" title="调低 temperature（如 0.55–0.7）可减少飙高音或音色发尖">
+                      <span>temperature</span>
+                      <input type="number" step="0.05" min="0.1" max="1.5" data-tune="temperature" placeholder="0.7" value="${tune.temperature != null ? escapeHtml(tune.temperature) : ""}" />
+                    </label>
+                    <label class="vt-field" title="采样候选数（1–50），适当调小可让发声更稳定">
+                      <span>top_k</span>
+                      <input type="number" step="1" min="1" max="50" data-tune="top_k" placeholder="15" value="${tune.top_k != null ? escapeHtml(tune.top_k) : ""}" />
+                    </label>
+                    <label class="vt-field" title="核采样阈值（0.1–1.0），适当调低可收敛过度起伏">
+                      <span>top_p</span>
+                      <input type="number" step="0.05" min="0.1" max="1.0" data-tune="top_p" placeholder="0.85" value="${tune.top_p != null ? escapeHtml(tune.top_p) : ""}" />
+                    </label>
+                  </div>
+                </div>
+              </details>
               <div class="shot-bottom">
                 <div class="audio-area">
                   ${audioHtml}
@@ -1341,11 +1463,25 @@
 
       document.querySelectorAll(".shot-card").forEach((card) => {
         const idx = Number(card.dataset.idx);
+        const shotId = card.dataset.shotId;
+        const detailsEl = card.querySelector("details.voice-tuning");
+        if (detailsEl) {
+          detailsEl.addEventListener("toggle", () => {
+            state.openTuning[shotId] = detailsEl.open;
+          });
+        }
         card.querySelectorAll("[data-field]").forEach((el) => {
           el.addEventListener("change", () => {
             const field = el.dataset.field;
-            state.script.shots[idx][field] =
-              field === "pause_after" ? Number(el.value) : el.value;
+            if (field === "pause_after") {
+              state.script.shots[idx][field] = Number(el.value);
+            } else if (field === "speed") {
+              state.script.shots[idx][field] = el.value === "" ? null : Number(el.value);
+            } else if (field === "tts_text") {
+              state.script.shots[idx][field] = el.value.trim() ? el.value : null;
+            } else {
+              state.script.shots[idx][field] = el.value;
+            }
             setDirty(true);
             if (field === "character") {
               renderAll();
@@ -1358,7 +1494,19 @@
               state.script.shots[idx].text = el.value;
               if (!state.dirty) setDirty(true);
             });
+          } else if (el.dataset.field === "tts_text") {
+            el.addEventListener("input", () => {
+              state.script.shots[idx].tts_text = el.value.trim() ? el.value : null;
+              if (!state.dirty) setDirty(true);
+            });
           }
+        });
+        card.querySelectorAll("[data-tune]").forEach((el) => {
+          el.addEventListener("change", () => {
+            const key = el.dataset.tune;
+            if (!state.shotTuning[shotId]) state.shotTuning[shotId] = {};
+            state.shotTuning[shotId][key] = el.value;
+          });
         });
         card.querySelector('[data-act="up"]').addEventListener("click", () => {
           if (idx === 0) return;
@@ -1413,18 +1561,25 @@
           synthBtn.textContent = "合成中…";
           setProgress(25, "单句合成", `正在为 ${shot.shot_id} 合成 (${provider})…`, "warn");
           try {
+            const tune = state.shotTuning[shot.shot_id] || {};
+            const reqBody = {
+              provider,
+              text: shot.text,
+              character: shot.character,
+              emotion: shot.emotion,
+              lang: shot.lang || "auto",
+              speed: shot.speed || 1.0,
+              project_id: state.script.project_id,
+            };
+            if (shot.tts_text && shot.tts_text.trim()) reqBody.tts_text = shot.tts_text.trim();
+            if (tune.model_profile) reqBody.model_profile = tune.model_profile;
+            if (tune.temperature !== "" && tune.temperature != null) reqBody.temperature = Number(tune.temperature);
+            if (tune.top_k !== "" && tune.top_k != null) reqBody.top_k = Number(tune.top_k);
+            if (tune.top_p !== "" && tune.top_p != null) reqBody.top_p = Number(tune.top_p);
             const res = await fetch(`/api/shots/${encodeURIComponent(shot.shot_id)}/synth`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                provider,
-                text: shot.text,
-                character: shot.character,
-                emotion: shot.emotion,
-                lang: shot.lang || "auto",
-                speed: shot.speed || 1.0,
-                project_id: state.script.project_id,
-              }),
+              body: JSON.stringify(reqBody),
             });
             const payload = await res.json();
             if (!res.ok) throw new Error(payload.detail || "合成失败");
