@@ -34,6 +34,8 @@
       --radius-lg: 16px;
       --radius-md: 12px;
       --radius-sm: 8px;
+      --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+      --ease-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
     }
     [data-theme="light"] {
       --bg: #f3f5fa;
@@ -115,9 +117,13 @@
       display: inline-flex; align-items: center; gap: 5px;
       padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 650;
       background: var(--accent-2-soft); color: var(--accent-2);
+      transition: background-color 0.18s ease, color 0.18s ease;
     }
     .dirty-pill.dirty { background: var(--warn-soft); color: var(--warn); }
     .dirty-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    .dirty-pill.dirty .dirty-dot {
+      animation: dotBreathe 2.2s ease-in-out infinite;
+    }
 
     .global-controls {
       display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
@@ -135,7 +141,7 @@
       border-radius: var(--radius-sm);
       border: 1px solid var(--border);
       background: var(--panel-2);
-      transition: border-color 0.15s ease, background 0.15s ease, transform 0.08s ease, box-shadow 0.15s ease;
+      transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease, transform 0.14s var(--ease-soft), box-shadow 0.16s ease, filter 0.14s ease;
     }
     select:focus, input:focus, textarea:focus {
       outline: none;
@@ -159,7 +165,7 @@
       white-space: nowrap;
     }
     button:hover { border-color: var(--border-strong); background: var(--panel-hover); }
-    button:active { transform: translateY(1px); }
+    button:active:not(:disabled) { transform: scale(0.98); }
     button:disabled { opacity: 0.55; cursor: not-allowed; }
     .btn-primary { background: var(--accent); color: #fff; border-color: transparent; }
     .btn-primary:hover { background: var(--accent); filter: brightness(1.08); border-color: transparent; }
@@ -204,6 +210,12 @@
       justify-content: space-between;
       gap: 10px;
       overflow: hidden;
+      transition: transform 0.16s var(--ease-out-quint), box-shadow 0.18s ease, border-color 0.18s ease;
+    }
+    .step-card:hover {
+      transform: translateY(-1px);
+      border-color: var(--border-strong);
+      box-shadow: var(--shadow-md);
     }
     .step-card::before {
       content: "";
@@ -240,13 +252,17 @@
       border-radius: var(--radius-md);
       padding: 10px 14px;
       box-shadow: var(--shadow-sm);
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
     }
     .job-strip.active {
-      border-color: rgba(108, 140, 255, 0.45);
-      box-shadow: 0 0 0 1px rgba(108, 140, 255, 0.18), var(--shadow-sm);
+      border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent), var(--shadow-sm);
+    }
+    .job-strip.active #healthBadge {
+      animation: badgePulse 1.6s ease-in-out infinite;
     }
     .job-strip.failed {
-      border-color: rgba(240, 106, 120, 0.45);
+      border-color: color-mix(in srgb, var(--danger) 48%, transparent);
     }
     .job-row {
       display: grid;
@@ -268,10 +284,21 @@
       background: var(--panel-2); overflow: hidden; border: 1px solid var(--border);
     }
     .progress-fill {
+      position: relative;
+      overflow: hidden;
       height: 100%; width: 0%;
       background: linear-gradient(90deg, var(--accent), var(--accent-2));
-      transition: width 0.25s ease;
+      transition: width 0.25s var(--ease-out-quint), background-color 0.2s ease;
       border-radius: 999px;
+    }
+    .job-strip.active .progress-fill::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.42) 50%, transparent 100%);
+      transform: translateX(-100%);
+      animation: progressShimmer 1.35s var(--ease-soft) infinite;
+      will-change: transform;
     }
     .progress-fill.failed { background: var(--danger); }
     .pct-label { font-size: 12px; font-weight: 700; color: var(--text-soft); width: 36px; text-align: right; }
@@ -382,6 +409,13 @@
       border: 1px solid var(--border);
       border-left: 3px solid var(--char-accent, var(--accent));
       border-radius: 9px;
+      transition: transform 0.14s var(--ease-out-quint), border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .char-item:hover {
+      transform: translateX(2px);
+      border-color: var(--border-strong);
+      border-left-color: var(--char-accent, var(--accent));
+      background: var(--panel-hover);
     }
     .char-item.in-script {
       background: color-mix(in srgb, var(--char-accent, var(--accent)) 9%, var(--panel-2));
@@ -402,6 +436,7 @@
       border-radius: var(--radius-lg);
       padding: 14px 16px;
       box-shadow: var(--shadow-md);
+      animation: cardEnter 0.24s var(--ease-out-quint);
     }
     video {
       width: 100%;
@@ -429,7 +464,20 @@
       border-radius: var(--radius-lg);
       padding: 14px 16px;
       box-shadow: var(--shadow-sm);
-      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+      transition: border-color 0.15s ease, box-shadow 0.16s ease, background-color 0.18s ease;
+      will-change: transform, opacity;
+    }
+    .shot-card::after {
+      content: "";
+      position: absolute;
+      inset: -1px;
+      border-radius: inherit;
+      pointer-events: none;
+      border: 2px solid var(--accent-2);
+      opacity: 0;
+    }
+    .shot-card.flash-ok::after {
+      animation: shotFlash 0.65s var(--ease-out-quint);
     }
     .shot-card:hover {
       border-color: var(--border-strong);
@@ -481,6 +529,193 @@
     audio { height: 32px; width: 260px; max-width: 100%; }
     .meta-note { font-size: 12px; color: var(--muted); }
     .shot-right-actions { display: flex; align-items: center; gap: 8px; }
+
+    /* Live2D Preview Drawer (uses theme variables for Dark/Light parity) */
+    .l2d-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(10, 14, 22, 0.52);
+      backdrop-filter: blur(2px);
+      -webkit-backdrop-filter: blur(2px);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 0.2s var(--ease-out-quint), visibility 0.2s ease;
+    }
+    .l2d-backdrop.open {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+    }
+    .l2d-drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      width: min(460px, 96vw);
+      height: 100vh;
+      z-index: 81;
+      padding: 18px;
+      background: var(--panel);
+      color: var(--text);
+      border-left: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-md);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow: auto;
+      transform: translateX(100%);
+      opacity: 0.92;
+      visibility: hidden;
+      pointer-events: none;
+      transition: transform 0.22s var(--ease-out-quint), opacity 0.2s ease, visibility 0.22s ease, background-color 0.18s ease;
+      will-change: transform, opacity;
+    }
+    .l2d-drawer.open {
+      transform: translateX(0);
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+    }
+    .l2d-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .l2d-title { margin: 0; font-size: 15px; font-weight: 750; color: var(--text); }
+    .l2d-subtitle { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .l2d-status-card {
+      display: none;
+      padding: 12px;
+      border-radius: 10px;
+      border: 1px solid color-mix(in srgb, var(--warn) 42%, transparent);
+      background: var(--warn-soft);
+      color: var(--text);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .l2d-controls {
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .l2d-grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .l2d-grid-action {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+      align-items: end;
+    }
+    .l2d-field {
+      font-size: 12px;
+      color: var(--text-soft);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .l2d-stage {
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 8px;
+    }
+    #live2dPreviewCanvas {
+      width: 380px;
+      height: 440px;
+      max-width: 100%;
+      display: block;
+    }
+    .l2d-backfill-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+      align-items: center;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+    }
+    .l2d-hint { font-size: 12px; color: var(--muted); }
+
+    /* Lightweight Toast Stack */
+    .toast-stack {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 95;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+      max-width: min(360px, calc(100vw - 32px));
+    }
+    .toast-item {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-left: 3px solid var(--accent-2);
+      box-shadow: var(--shadow-md);
+      font-size: 12.5px;
+      font-weight: 600;
+      will-change: transform, opacity;
+    }
+    .toast-item.warn { border-left-color: var(--warn); }
+    .toast-item.danger { border-left-color: var(--danger); }
+    .toast-item.info { border-left-color: var(--accent); }
+
+    /* GPU-composited Keyframes & View Transitions */
+    @keyframes dotBreathe {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.42; transform: scale(0.84); }
+    }
+    @keyframes badgePulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.62; }
+    }
+    @keyframes progressShimmer {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(200%); }
+    }
+    @keyframes cardEnter {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes shotFlash {
+      0% { opacity: 0; }
+      25% { opacity: 0.85; }
+      100% { opacity: 0; }
+    }
+    ::view-transition-old(root),
+    ::view-transition-new(root) {
+      animation-duration: 0.18s;
+      animation-timing-function: ease;
+    }
+
+    /* Respect reduced motion preference */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+        scroll-behavior: auto !important;
+      }
+      ::view-transition-old(root),
+      ::view-transition-new(root) {
+        animation: none !important;
+      }
+    }
 
     /* Responsive */
     @media (max-width: 1160px) {
@@ -692,54 +927,56 @@
   </div>
 
   <!-- Live2D Preview Drawer (preview & backfill only, no browser video export) -->
-  <div id="live2dBackdrop" style="display:none;position:fixed;inset:0;background:rgba(10,14,22,0.55);z-index:80;"></div>
-  <aside id="live2dDrawer" style="display:none;position:fixed;top:0;right:0;width:min(460px,96vw);height:100vh;background:var(--card,#171c26);border-left:1px solid var(--border,rgba(255,255,255,0.1));z-index:81;padding:18px;box-sizing:border-box;flex-direction:column;gap:12px;overflow:auto;">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+  <div id="live2dBackdrop" class="l2d-backdrop" aria-hidden="true"></div>
+  <aside id="live2dDrawer" class="l2d-drawer" role="dialog" aria-modal="true" aria-label="Live2D 动作/表情试看器" aria-hidden="true">
+    <div class="l2d-head">
       <div>
-        <h3 style="margin:0;font-size:15px;">Live2D 动作/表情试看器</h3>
-        <div style="font-size:12px;opacity:0.7;margin-top:2px;">仅预览与回填 YAML，最终导出仍走 30fps ProRes 4444 管线</div>
+        <h3 class="l2d-title">Live2D 动作/表情试看器</h3>
+        <div class="l2d-subtitle">仅预览与回填 YAML，最终导出仍走 30fps ProRes 4444 管线</div>
       </div>
       <button id="closeLive2dBtn" class="btn-ghost btn-sm">关闭</button>
     </div>
-    <div id="live2dStatusCard" style="display:none;padding:12px;border-radius:10px;border:1px solid rgba(245,158,11,0.35);background:rgba(245,158,11,0.1);font-size:13px;line-height:1.5;"></div>
-    <div id="live2dControls" style="display:none;flex-direction:column;gap:10px;">
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-        <label style="font-size:12px;display:flex;flex-direction:column;gap:4px;">角色
+    <div id="live2dStatusCard" class="l2d-status-card"></div>
+    <div id="live2dControls" class="l2d-controls">
+      <div class="l2d-grid-2">
+        <label class="l2d-field">角色
           <select id="l2dCharSelect"></select>
         </label>
-        <label style="font-size:12px;display:flex;flex-direction:column;gap:4px;">目标镜头
+        <label class="l2d-field">目标镜头
           <select id="l2dShotSelect"></select>
         </label>
       </div>
-      <div style="background:rgba(0,0,0,0.22);border:1px solid var(--border,rgba(255,255,255,0.08));border-radius:12px;display:flex;justify-content:center;align-items:center;padding:8px;">
-        <canvas id="live2dPreviewCanvas" width="380" height="440" style="width:380px;height:440px;max-width:100%;display:block;"></canvas>
+      <div class="l2d-stage">
+        <canvas id="live2dPreviewCanvas" width="380" height="440"></canvas>
       </div>
-      <div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;">
-        <label style="font-size:12px;display:flex;flex-direction:column;gap:4px;">表情 (expression)
+      <div class="l2d-grid-action">
+        <label class="l2d-field">表情 (expression)
           <select id="l2dExpSelect"></select>
         </label>
         <button id="l2dPlayExpBtn" class="btn-ghost btn-sm">试播表情</button>
       </div>
-      <div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;">
-        <label style="font-size:12px;display:flex;flex-direction:column;gap:4px;">动作 (motion)
+      <div class="l2d-grid-action">
+        <label class="l2d-field">动作 (motion)
           <select id="l2dMotionSelect"></select>
         </label>
         <button id="l2dPlayMotionBtn" class="btn-ghost btn-sm">试播动作</button>
       </div>
-      <label style="font-size:12px;display:flex;flex-direction:column;gap:4px;">
+      <label class="l2d-field">
         <span>嘴型开合测试 (PARAM_MOUTH_OPEN_Y)：<strong id="l2dMouthVal">0.00</strong></span>
         <input id="l2dMouthSlider" type="range" min="0" max="1" step="0.05" value="0" />
       </label>
-      <div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding-top:4px;border-top:1px solid var(--border,rgba(255,255,255,0.08));">
+      <div class="l2d-backfill-row">
         <select id="l2dSlotSelect">
           <option value="left">左槽位 (left)</option>
           <option value="right">右槽位 (right)</option>
         </select>
         <button id="l2dBackfillBtn" class="btn-primary btn-sm">回填到当前镜头</button>
       </div>
-      <div id="l2dHintMsg" style="font-size:12px;opacity:0.75;"></div>
+      <div id="l2dHintMsg" class="l2d-hint"></div>
     </div>
   </aside>
+
+  <div id="toastStack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
 
   <script>
     const state = {
@@ -769,6 +1006,66 @@
         hash = (hash * 31 + str.charCodeAt(i)) >>> 0;
       }
       return CHAR_PALETTE[hash % CHAR_PALETTE.length];
+    }
+
+    function prefersReducedMotion() {
+      return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    }
+
+    function showToast(message, tone = "ok", durationMs = 2200) {
+      const stack = $("toastStack");
+      if (!stack) return;
+      const el = document.createElement("div");
+      el.className = "toast-item" + (tone === "warn" ? " warn" : tone === "danger" ? " danger" : tone === "info" ? " info" : "");
+      el.textContent = message;
+      stack.appendChild(el);
+      const reduced = prefersReducedMotion();
+      if (!reduced && typeof el.animate === "function") {
+        el.animate(
+          [
+            { opacity: 0, transform: "translateY(8px) scale(0.98)" },
+            { opacity: 1, transform: "translateY(0) scale(1)" },
+          ],
+          { duration: 160, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+        );
+      }
+      setTimeout(() => {
+        if (!reduced && typeof el.animate === "function") {
+          const anim = el.animate(
+            [
+              { opacity: 1, transform: "translateY(0)" },
+              { opacity: 0, transform: "translateY(6px) scale(0.98)" },
+            ],
+            { duration: 180, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
+          );
+          anim.onfinish = () => el.remove();
+        } else {
+          el.remove();
+        }
+      }, durationMs);
+    }
+
+    function flashShotCard(shotId) {
+      if (!shotId) return;
+      const card = Array.from(document.querySelectorAll(".shot-card")).find(
+        (c) => c.dataset.shotId === String(shotId)
+      );
+      if (!card) return;
+      card.classList.remove("flash-ok");
+      void card.offsetWidth;
+      card.classList.add("flash-ok");
+      setTimeout(() => card.classList.remove("flash-ok"), 700);
+    }
+
+    function captureShotPositions() {
+      const map = new Map();
+      document.querySelectorAll(".shot-card").forEach((card) => {
+        const key = card.dataset.shotId;
+        if (key && !map.has(key)) {
+          map.set(key, card.getBoundingClientRect().top);
+        }
+      });
+      return map;
     }
 
     function escapeHtml(s) {
@@ -917,6 +1214,9 @@
               if (job.result && job.result.video_url) {
                 showPreviewVideo(`${job.result.video_url}?t=${Date.now()}`);
               }
+              showToast(job.stage || "任务已完成", "ok");
+            } else {
+              showToast(job.error || job.detail || "任务执行失败", "danger", 3200);
             }
           }
         } catch (err) {
@@ -952,7 +1252,9 @@
       }
     }
 
-    function renderAll() {
+    function renderAll(opts = {}) {
+      const prevTops = opts.flip && !prefersReducedMotion() ? captureShotPositions() : null;
+
       $("subtitle").textContent = `${state.pack.display_name} · ${state.script.title}`;
       $("packName").textContent = state.pack.name;
       $("charMode").textContent = state.pack.character_mode;
@@ -1002,7 +1304,7 @@
             ? `<audio controls preload="metadata" src="${escapeHtml(s.audio_url)}"></audio>`
             : `<span class="badge neutral">点击右侧「重生成」试听</span>`;
           return `
-            <article class="shot-card" data-idx="${idx}" style="--char-accent:${color};">
+            <article class="shot-card" data-idx="${idx}" data-shot-id="${escapeHtml(s.shot_id)}" style="--char-accent:${color};">
               <div class="shot-top">
                 <div class="shot-fields">
                   <span class="shot-id">${escapeHtml(s.shot_id)}</span>
@@ -1063,23 +1365,40 @@
           const arr = state.script.shots;
           [arr[idx - 1], arr[idx]] = [arr[idx], arr[idx - 1]];
           setDirty(true);
-          renderAll();
+          renderAll({ flip: true });
         });
         card.querySelector('[data-act="down"]').addEventListener("click", () => {
           const arr = state.script.shots;
           if (idx >= arr.length - 1) return;
           [arr[idx], arr[idx + 1]] = [arr[idx + 1], arr[idx]];
           setDirty(true);
-          renderAll();
+          renderAll({ flip: true });
         });
         card.querySelector('[data-act="del"]').addEventListener("click", () => {
+          if (card.dataset.deleting === "1") return;
           if (state.script.shots.length <= 1) {
             setProgress(0, "无法删除", "至少保留 1 个镜头", "danger");
+            showToast("至少保留 1 个镜头", "danger");
             return;
           }
-          state.script.shots.splice(idx, 1);
-          setDirty(true);
-          renderAll();
+          card.dataset.deleting = "1";
+          const finishDelete = () => {
+            state.script.shots.splice(idx, 1);
+            setDirty(true);
+            renderAll({ flip: true });
+          };
+          if (!prefersReducedMotion() && typeof card.animate === "function") {
+            const anim = card.animate(
+              [
+                { opacity: 1, transform: "scale(1)" },
+                { opacity: 0, transform: "scale(0.96) translateY(-4px)" },
+              ],
+              { duration: 150, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
+            );
+            anim.onfinish = finishDelete;
+          } else {
+            finishDelete();
+          }
         });
         card.querySelector('[data-act="preview-l2d"]').addEventListener("click", () => {
           const shot = state.script.shots[idx];
@@ -1111,16 +1430,62 @@
             if (!res.ok) throw new Error(payload.detail || "合成失败");
             shot.audio_url = payload.audio_url;
             state.synthMeta[shot.shot_id] = payload;
-            renderAll();
+            renderAll({ flashShotId: shot.shot_id });
             setProgress(100, "单句完成", `${shot.shot_id} · ${payload.model_profile} / ${payload.resolved_lang} / ${payload.elapsed_sec}s`, "green");
+            showToast(`${shot.shot_id} 单句合成完成`, "ok");
           } catch (err) {
             setProgress(0, "单句失败", err.message, "danger");
+            showToast(`合成失败：${err.message}`, "danger", 3200);
           } finally {
             synthBtn.disabled = false;
             synthBtn.textContent = prevLabel;
           }
         });
       });
+
+      // FLIP slide animation for reordered/shifted cards
+      if (prevTops && prevTops.size > 0) {
+        document.querySelectorAll(".shot-card").forEach((card) => {
+          const key = card.dataset.shotId;
+          if (!key || !prevTops.has(key) || typeof card.animate !== "function") return;
+          const deltaY = prevTops.get(key) - card.getBoundingClientRect().top;
+          if (Math.abs(deltaY) > 1) {
+            card.animate(
+              [
+                { transform: `translateY(${deltaY}px)` },
+                { transform: "translateY(0)" },
+              ],
+              { duration: 200, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+            );
+          }
+        });
+      }
+
+      // Fade-in, scroll-into-view and focus for newly added shot
+      if (opts.newShotId) {
+        const addedCard = Array.from(document.querySelectorAll(".shot-card")).find(
+          (c) => c.dataset.shotId === String(opts.newShotId)
+        );
+        if (addedCard) {
+          const reduced = prefersReducedMotion();
+          if (!reduced && typeof addedCard.animate === "function") {
+            addedCard.animate(
+              [
+                { opacity: 0, transform: "translateY(12px) scale(0.99)" },
+                { opacity: 1, transform: "translateY(0) scale(1)" },
+              ],
+              { duration: 220, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+            );
+          }
+          addedCard.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "nearest" });
+          const ta = addedCard.querySelector("textarea");
+          if (ta) ta.focus({ preventScroll: true });
+        }
+      }
+
+      if (opts.flashShotId) {
+        flashShotCard(opts.flashShotId);
+      }
     }
 
     $("scriptSelect").addEventListener("change", (e) => loadState(e.target.value));
@@ -1130,13 +1495,27 @@
     });
     $("themeBtn").addEventListener("click", () => {
       const root = document.documentElement;
-      root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+      const applyTheme = () => {
+        root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+      };
+      if (!prefersReducedMotion() && typeof document.startViewTransition === "function") {
+        document.startViewTransition(applyTheme);
+      } else {
+        applyTheme();
+      }
     });
     $("addShotBtn").addEventListener("click", () => {
       const nextNum = state.script.shots.length + 1;
+      let newId = `S${String(nextNum).padStart(2, "0")}`;
+      const used = new Set(state.script.shots.map((s) => s.shot_id));
+      let seq = nextNum;
+      while (used.has(newId)) {
+        seq += 1;
+        newId = `S${String(seq).padStart(2, "0")}`;
+      }
       const defaultChar = state.characters[0]?.key || "sora";
       state.script.shots.push({
-        shot_id: `S${String(nextNum).padStart(2, "0")}`,
+        shot_id: newId,
         character: defaultChar,
         emotion: "neutral",
         lang: "auto",
@@ -1145,7 +1524,8 @@
         visual_mode: "stage_2d",
       });
       setDirty(true);
-      renderAll();
+      renderAll({ newShotId: newId });
+      showToast(`已新增镜头 ${newId}`, "info");
     });
     $("saveBtn").addEventListener("click", async () => {
       setProgress(40, "保存剧本", "正在校验并写回 YAML…", "warn");
@@ -1168,8 +1548,10 @@
         if (!res.ok) throw new Error(data.detail || "保存失败");
         setDirty(false);
         setProgress(100, "保存成功", `已保存 ${data.script_name}（共 ${data.shot_count} 镜）`, "green");
+        showToast(`已保存 ${data.script_name}（${data.shot_count} 镜）`, "ok");
       } catch (err) {
         setProgress(0, "保存失败", err.message, "danger");
+        showToast(`保存失败：${err.message}`, "danger", 3200);
       }
     });
     $("runBtn").addEventListener("click", async () => {
@@ -1237,9 +1619,17 @@
       l2dState.scriptsLoaded = true;
     }
 
+    function isLive2dDrawerOpen() {
+      return $("live2dDrawer").classList.contains("open");
+    }
+
     function closeLive2dDrawer() {
-      $("live2dBackdrop").style.display = "none";
-      $("live2dDrawer").style.display = "none";
+      const backdrop = $("live2dBackdrop");
+      const drawer = $("live2dDrawer");
+      backdrop.classList.remove("open");
+      drawer.classList.remove("open");
+      backdrop.setAttribute("aria-hidden", "true");
+      drawer.setAttribute("aria-hidden", "true");
     }
 
     function populateL2dOptions(charKey) {
@@ -1301,8 +1691,12 @@
     }
 
     async function openLive2dDrawer(preferredChar = null, preferredShotIdx = 0) {
-      $("live2dBackdrop").style.display = "block";
-      $("live2dDrawer").style.display = "flex";
+      const backdrop = $("live2dBackdrop");
+      const drawer = $("live2dDrawer");
+      backdrop.classList.add("open");
+      drawer.classList.add("open");
+      backdrop.setAttribute("aria-hidden", "false");
+      drawer.setAttribute("aria-hidden", "false");
       $("live2dStatusCard").style.display = "none";
       $("live2dControls").style.display = "none";
       try {
@@ -1335,6 +1729,11 @@
     $("openLive2dBtn").addEventListener("click", () => openLive2dDrawer(state.script?.shots?.[0]?.character || null, 0));
     $("closeLive2dBtn").addEventListener("click", closeLive2dDrawer);
     $("live2dBackdrop").addEventListener("click", closeLive2dDrawer);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && isLive2dDrawerOpen()) {
+        closeLive2dDrawer();
+      }
+    });
     $("l2dCharSelect").addEventListener("change", (e) => loadL2dModel(e.target.value));
     $("l2dPlayExpBtn").addEventListener("click", () => {
       const exp = $("l2dExpSelect").value;
@@ -1377,8 +1776,10 @@
       if (exp) shot.stage[slot].emotion = exp;
       if (mot) shot.stage[slot].motion = mot;
       setDirty(true);
+      flashShotCard(shot.shot_id);
       $("l2dHintMsg").textContent = `已回填至 ${shot.shot_id}.stage.${slot}（${ck} / ${exp || "-"} / ${mot || "-"}），请点击「保存剧本」写回 YAML。`;
       setProgress(100, "已回填 Live2D 动作", `${shot.shot_id}.${slot} -> ${exp || "-"} / ${mot || "-"}（待保存）`, "warn");
+      showToast(`已回填 ${shot.shot_id}.${slot}（待保存）`, "warn");
     });
 
     loadState().catch((err) => setProgress(0, "初始化失败", err.message, "danger"));
