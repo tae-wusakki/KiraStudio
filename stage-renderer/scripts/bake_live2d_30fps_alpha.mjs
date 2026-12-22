@@ -4,7 +4,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { chromium } from "playwright-core";
 import { evaluateCameraFrame, resolveCameraSpec } from "./camera_math.mjs";
 
 const PROJECT_ROOT = path.resolve(import.meta.dirname, "..");
@@ -967,6 +966,7 @@ async function main() {
   try {
     let page = null;
     if (needBrowser) {
+      const { chromium } = await import("playwright-core");
       const started = await startServer();
       server = started.server;
       const baseUrl = `http://127.0.0.1:${started.port}`;

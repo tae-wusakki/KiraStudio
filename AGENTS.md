@@ -11,7 +11,7 @@
 1. **先只读体检**：开工前执行 `python -m dubbing_pipeline.cli doctor --json --pack packs/demo_sample`，根据实际环境状态制定方案。
 2. **先快验后全量**：修改渲染/音频/API 逻辑后，先用单句或 `pytest tests/test_<target>.py` 快速验证，再跑全量 `pytest -v`。
 3. **写入 ≠ 成功（强制读回断言）**：生成 WAV、`manifest.json`、FCPXML 或调用外部软件 API 后，必须读回实际文件大小、时长、非静音能量或轨道数量，失败时返回非零退出码。
-4. **推送前核对 CI 依赖清单**：每次新增或修改代码与测试（含 `importlib` 动态加载的脚本）后、执行 `git push` 前，必须逐一核对引入的所有第三方 Python 包是否已在 `pyproject.toml`（且被 `.github/workflows/ci.yml` 安装的 extras 覆盖）中显式声明，避免本地预装环境掩盖干净 CI 环境中的 `ModuleNotFoundError`。
+4. **推送前核对 CI 依赖清单**：每次新增或修改代码与测试（含 `importlib` 动态加载的脚本）后、执行 `git push` 前，必须逐一核对引入的所有第三方 Python 包是否已在 `pyproject.toml`（且被 `.github/workflows/ci.yml` 安装的 extras 覆盖）中显式声明，避免本地预装环境掩盖干净 CI 环境中的 `ModuleNotFoundError`；同时核对所有被 `pytest` 通过 `node` 导入的 `.mjs`/`.js` 脚本，严禁在顶层静态 `import` 未在 CI 安装的 npm 包（如 `playwright-core`、`typescript`），需要时须按需动态 `await import(...)` 并用无 `node_modules` 隔离目录回归验证。
 5. **收尾清理**：临时启动的 `uvicorn` 或本地 `api_v2.py` 服务在验收完毕后必须关闭，读回确认端口释放与显存回收。
 
 ## 3. Agent-Native 接口

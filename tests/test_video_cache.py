@@ -122,3 +122,51 @@ def test_bake_script_has_cache_atomic_write_and_browser_skip_guards() -> None:
     assert "skipping Chromium launch" in src
     assert "concatClips(" in src
     assert "probeReadFrames(" in src
+    # Must lazy-load playwright-core so CI without node_modules can import pure helpers
+    assert 'from "playwright-core"' not in src
+    assert 'await import("playwright-core")' in src
+
+
+def test_compute_shot_cache_key_runs_without_node_modules(tmp_path: Path) -> None:
+    node_bin = shutil.which("node")
+    if not node_bin:
+        pytest.skip("node not installed")
+
+    isolated_dir = tmp_path / "isolated_scripts"
+    isolated_dir.mkdir()
+    shutil.copy2(BAKE_SCRIPT, isolated_dir / "bake_live2d_30fps_alpha.mjs")
+    shutil.copy2(BAKE_SCRIPT.parent / "camera_math.mjs", isolated_dir / "camera_math.mjs")
+
+    probe = f"""
+import {{ pathToFileURL }} from "node:url";
+const {{ computeShotCacheKey }} = await import(
+  pathToFileURL({json.dumps(str(isolated_dir / "bake_live2d_30fps_alpha.mjs"))}).href
+);
+const key = computeShotCacheKey({{
+  side: "left",
+  character: "sora",
+  nFrames: 30,
+  expName: "default",
+  emotion: "neutral",
+  motionGroup: "idle01",
+  allowClosedEyes: false,
+  speaking: true,
+  enter: true,
+  exit: true,
+  prevSpeaking: false,
+  mouthSamples: [0, 0.5, 0.1],
+  midCuesByFrame: {{}},
+  camera: null,
+  assetFingerprint: null,
+}});
+process.stdout.write(key);
+"""
+    proc = subprocess.run(
+        [node_bin, "--input-type=module", "-e", probe],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    )
+    assert len(proc.stdout.strip()) == 20
