@@ -12,6 +12,7 @@ build/
 node_modules/
 stage-renderer/out/
 stage-renderer/public/assets/
+stage-renderer/public/job/
 .remotion/
 
 # Environment & Secrets

@@ -243,6 +243,7 @@ def test_render_preview_blocks_missing_assets_and_render_manifest_exits_nonzero(
                 "shot_id": "S01",
                 "character": "sora",
                 "text": "test",
+                "visual_mode": "static",
                 "image_path": "assets/images/missing_s01.png",
             }
         ],
@@ -287,3 +288,186 @@ def test_render_preview_blocks_missing_assets_and_render_manifest_exits_nonzero(
         assert "missing_bgm.wav" in proc.stderr
         assert "missing_bg.png" in proc.stderr
         assert "missing_s01.png" in proc.stderr
+
+
+def test_stage_2d_optional_image_dedup_and_extended_asset_categories(tmp_path: Path) -> None:
+    import yaml
+
+    pack_dir = _prepare_temp_pack(tmp_path)
+    script_path = pack_dir / "scripts" / "test_stage2d_assets.yaml"
+    script_data = {
+        "project_id": "test_stage2d_assets",
+        "title": "stage_2d assets test",
+        "default_bg": "assets/bg/default_bg.png",
+        "bgm": "assets/bgm/test_bgm.wav",
+        "shots": [
+            {
+                "shot_id": "S01",
+                "character": "sora",
+                "text": "第一句",
+                "emotion": "happy",
+                "visual_mode": "stage_2d",
+                "image": "assets/images/optional_s01.png",
+                "background": "assets/bg/override_bg.png",
+                "props": [
+                    {"id": "coffee", "image": "assets/props/coffee.png", "style": "prop"},
+                    {"id": "mini_sora", "image": "assets/ganso_chibi/sora.png", "style": "chibi"},
+                ],
+                "sfx": [{"name": "pop", "at_sec": 0.1}],
+            },
+            {
+                "shot_id": "S02",
+                "character": "sora",
+                "text": "第二句（重复引用）",
+                "emotion": "happy",
+                "visual_mode": "stage_2d",
+                "background": "assets/bg/override_bg.png",
+                "props": [
+                    {"id": "coffee", "image": "assets/props/coffee.png", "style": "prop"},
+                    {"id": "mini_sora", "image": "assets/ganso_chibi/sora.png", "style": "chibi"},
+                ],
+                "sfx": [{"name": "pop", "at_sec": 0.2}],
+            },
+        ],
+    }
+    script_path.write_text(yaml.safe_dump(script_data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+    # Provide only the required bgm / bg / override / props / chibi / sfx; omit optional image & chars & sprites
+    pub = tmp_path / "stage-renderer" / "public"
+    for rel, content in [
+        ("assets/bg/default_bg.png", TINY_PNG_BYTES),
+        ("assets/bg/override_bg.png", TINY_PNG_BYTES),
+        ("assets/bgm/test_bgm.wav", b"RIFF0000WAVEfmt "),
+        ("assets/props/coffee.png", TINY_PNG_BYTES),
+        ("assets/ganso_chibi/sora.png", TINY_PNG_BYTES),
+        ("assets/sfx/pop.wav", b"RIFF0000WAVEfmt "),
+    ]:
+        p = pub / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(content)
+
+    app = create_app(pack_dir=pack_dir, script_path=script_path, base_dir=tmp_path)
+    client = TestClient(app)
+
+    res = client.get("/api/assets/test_stage2d_assets", params={"script_name": script_path.name})
+    assert res.status_code == 200
+    data = res.json()
+    assert data["ready"] is True
+    assert data["missing_count"] == 0
+
+    assets = data["assets"]
+    # Optional S01 image is present with required=False and not counted in missing_count
+    img_entries = [a for a in assets if a["category"] == "image"]
+    assert len(img_entries) == 1
+    assert img_entries[0]["required"] is False
+    assert img_entries[0]["exists"] is False
+
+    # Deduplication checks
+    assert len([a for a in assets if a["category"] == "char"]) == 3  # sora closed/half/open
+    assert all(a["required"] is False for a in assets if a["category"] == "char")
+    assert len([a for a in assets if a["category"] == "sprite"]) == 1  # sora/happy
+    assert all(a["required"] is False for a in assets if a["category"] == "sprite")
+    assert len([a for a in assets if a["category"] == "prop"]) == 1
+    assert len([a for a in assets if a["category"] == "chibi"]) == 1
+    assert len([a for a in assets if a["category"] == "sfx"]) == 1
+    assert len([a for a in assets if a["path"] == "assets/bg/override_bg.png"]) == 1
+
+
+def test_stage_options_auto_discovery_live2d_and_sprites(tmp_path: Path, monkeypatch) -> None:
+    l2d_root = tmp_path / "fake_live2d"
+    sora_dir = l2d_root / "sora"
+    sora_dir.mkdir(parents=True, exist_ok=True)
+    (sora_dir / "model.json").write_text(json.dumps({"version": "1.0"}), encoding="utf-8")
+    (sora_dir / "meta.json").write_text(
+        json.dumps(
+            {
+                "expression_names": ["default", "smile01"],
+                "motion_names": ["idle01", "happy01", "idle01"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("KIRA_LIVE2D_DIR", str(l2d_root))
+
+    sprite_sora = tmp_path / "stage-renderer" / "public" / "assets" / "sprites" / "sora"
+    sprite_sora.mkdir(parents=True, exist_ok=True)
+    (sprite_sora / "surprised_open.png").write_bytes(TINY_PNG_BYTES)
+    (sprite_sora / "surprised_closed.png").write_bytes(TINY_PNG_BYTES)
+
+    sprite_hana = tmp_path / "stage-renderer" / "public" / "assets" / "sprites" / "hana"
+    sprite_hana.mkdir(parents=True, exist_ok=True)
+    (sprite_hana / "shy_open.png").write_bytes(TINY_PNG_BYTES)
+
+    pack_dir = _prepare_temp_pack(tmp_path)
+    app = create_app(pack_dir=pack_dir, base_dir=tmp_path)
+    client = TestClient(app)
+
+    res = client.get("/api/stage/options")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["live2d_available"] is True
+    assert data["characters"]["sora"]["source"] == "live2d+sprites"
+    assert data["characters"]["sora"]["motions"] == ["happy01", "idle01"]
+    assert set(data["characters"]["sora"]["expressions"]) == {"default", "smile01", "surprised"}
+    assert data["characters"]["hana"]["source"] == "sprites"
+    assert data["characters"]["hana"]["expressions"] == ["shy"]
+    assert "wide" in data["camera_framings"]
+    assert "slow_push" in data["camera_moves"]
+    assert "auto" in data["camera_targets"]
+
+
+def test_render_manifest_checks_missing_assets_before_writing_job_manifest(tmp_path: Path) -> None:
+    if not shutil.which("node"):
+        return
+    scripts_dir = tmp_path / "stage-renderer" / "scripts"
+    scripts_dir.mkdir(parents=True, exist_ok=True)
+    isolated_script = scripts_dir / "render_manifest.mjs"
+    shutil.copy2(REPO_ROOT / "stage-renderer" / "scripts" / "render_manifest.mjs", isolated_script)
+
+    manifest_path = tmp_path / "input_manifest.json"
+    manifest_payload = {
+        "project_id": "precheck_order",
+        "title": "order check",
+        "template": "split_stage_9x16",
+        "default_bg": "assets/bg/missing_bg.png",
+        "shots": [
+            {
+                "shot_id": "S01",
+                "visual_mode": "stage_2d",
+                "image_path": "assets/images/optional_missing_in_stage2d.png",
+                "background": "assets/bg/missing_override.png",
+                "props": [
+                    {"id": "p1", "image": "assets/props/missing_prop.png"},
+                    {"id": "c1", "image": "assets/ganso_chibi/missing_chibi.png", "style": "chibi"},
+                ],
+                "sfx": [{"name": "missing_boom"}],
+            }
+        ],
+    }
+    manifest_path.write_text(json.dumps(manifest_payload, ensure_ascii=False), encoding="utf-8")
+
+    proc = subprocess.run(
+        [
+            "node",
+            str(isolated_script),
+            "--manifest",
+            str(manifest_path),
+            "--out",
+            str(tmp_path / "out.mp4"),
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=20,
+    )
+    assert proc.returncode != 0
+    assert "MISSING_ASSETS:" in proc.stderr
+    assert "missing_bg.png" in proc.stderr
+    assert "missing_override.png" in proc.stderr
+    assert "missing_prop.png" in proc.stderr
+    assert "missing_chibi.png" in proc.stderr
+    assert "assets/sfx/missing_boom.wav" in proc.stderr
+    # stage_2d shot image_path must NOT be reported as missing required asset
+    assert "optional_missing_in_stage2d.png" not in proc.stderr
+    # Runtime public/job/manifest.json must NOT be written when pre-check fails
+    assert not (tmp_path / "stage-renderer" / "public" / "job" / "manifest.json").exists()

@@ -62,6 +62,43 @@ if (fs.existsSync(left30) && fs.existsSync(right30)) {
   console.log(`Attached dynamic_clips from ${clipsProjectArg} for ${manifest.project_id} (fps=${manifest.dynamic_clips.fps})`);
 }
 
+// Strict asset pre-check before writing runtime job/manifest.json: never substitute placeholders.
+const publicRoot = path.join(projectRoot, "public");
+const missingAssets = [];
+const checkAsset = (rel, label) => {
+  if (!rel || typeof rel !== "string") return;
+  const full = path.join(publicRoot, rel);
+  if (!fs.existsSync(full)) {
+    missingAssets.push(`${label}: ${rel}`);
+  }
+};
+checkAsset(manifest.bgm, "BGM");
+checkAsset(manifest.default_bg, "默认背景");
+for (const shot of manifest.shots || []) {
+  checkAsset(shot.background, `${shot.shot_id} 背景覆盖`);
+  const mode = String(shot.visual_mode || "stage_2d").toLowerCase();
+  if (mode === "static" || mode === "comfy_t2i") {
+    checkAsset(shot.image_path, `${shot.shot_id} 画面`);
+  }
+  if (mode === "comfy_i2v" || mode === "comfy_lipsync") {
+    checkAsset(shot.video_clip, `${shot.shot_id} 视频片段`);
+  }
+  for (const prop of shot.props || []) {
+    if (prop && prop.image) {
+      checkAsset(prop.image, `${shot.shot_id} ${prop.style === "chibi" ? "Q版" : "道具"} ${prop.id || ""}`.trim());
+    }
+  }
+  for (const cue of shot.sfx || []) {
+    if (cue && cue.name) {
+      checkAsset(`assets/sfx/${cue.name}.wav`, `${shot.shot_id} 音效 ${cue.name}`);
+    }
+  }
+}
+if (missingAssets.length > 0) {
+  console.error("MISSING_ASSETS:\n" + missingAssets.map((m) => `  - ${m}`).join("\n"));
+  process.exit(1);
+}
+
 for (const shot of manifest.shots) {
   if (shot.audio_path && fs.existsSync(shot.audio_path)) {
     const fname = path.basename(shot.audio_path);
@@ -93,27 +130,6 @@ if (chromeExe && fs.existsSync(chromeExe)) {
   remotionArgs.push(`--browser-executable=${chromeExe}`);
 }
 remotionArgs.push("--codec=h264", "--log=info");
-
-// Strict asset pre-check: never substitute placeholders for missing stage assets.
-const publicRoot = path.join(projectRoot, "public");
-const missingAssets = [];
-const checkAsset = (rel, label) => {
-  if (!rel || typeof rel !== "string") return;
-  const full = path.join(publicRoot, rel);
-  if (!fs.existsSync(full)) {
-    missingAssets.push(`${label}: ${rel}`);
-  }
-};
-checkAsset(manifest.bgm, "BGM");
-checkAsset(manifest.default_bg, "默认背景");
-for (const shot of manifest.shots || []) {
-  checkAsset(shot.image_path, `${shot.shot_id} 画面`);
-  checkAsset(shot.video_clip, `${shot.shot_id} 视频片段`);
-}
-if (missingAssets.length > 0) {
-  console.error("MISSING_ASSETS:\n" + missingAssets.map((m) => `  - ${m}`).join("\n"));
-  process.exit(1);
-}
 
 console.log(`Rendering Remotion composition ${compositionId} -> ${outArg}`);
 execFileSync(process.execPath, remotionArgs, { cwd: projectRoot, stdio: "inherit" });

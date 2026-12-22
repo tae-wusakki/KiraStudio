@@ -624,6 +624,83 @@ def create_app(
             "characters": chars_out,
         }
 
+    @app.get("/api/stage/options")
+    async def get_stage_options() -> dict[str, Any]:
+        """Return per-character selectable expressions/motions from Live2D and/or static sprite folders."""
+        chars_out: dict[str, dict[str, Any]] = {}
+        l2d_dir = _resolve_live2d_dir(pack_root, repo_root)
+        l2d_available = False
+        if l2d_dir is not None and l2d_dir.is_dir():
+            for sub in sorted(p for p in l2d_dir.iterdir() if p.is_dir()):
+                ck = sub.name
+                exps: list[str] = []
+                mots: list[str] = []
+                model_json = sub / "model.json"
+                if model_json.is_file():
+                    try:
+                        mj = json.loads(model_json.read_text(encoding="utf-8"))
+                        if isinstance(mj.get("expressions"), list):
+                            exps = [str(e["name"]) for e in mj["expressions"] if isinstance(e, dict) and e.get("name")]
+                        if isinstance(mj.get("motions"), dict):
+                            mots = sorted(str(k) for k in mj["motions"].keys())
+                    except Exception:
+                        pass
+                meta_json = sub / "meta.json"
+                if meta_json.is_file():
+                    try:
+                        meta = json.loads(meta_json.read_text(encoding="utf-8"))
+                        if not exps:
+                            raw_e = meta.get("expressions") or meta.get("expression_names") or []
+                            if isinstance(raw_e, list):
+                                exps = [str(e) for e in raw_e if e]
+                        if not mots:
+                            raw_m = meta.get("motions") or meta.get("motion_names") or []
+                            if isinstance(raw_m, list):
+                                mots = sorted({str(m) for m in raw_m if m})
+                    except Exception:
+                        pass
+                if exps or mots or model_json.is_file():
+                    l2d_available = True
+                    chars_out[ck] = {
+                        "expressions": sorted(set(exps)),
+                        "motions": sorted(set(mots)),
+                        "source": "live2d",
+                    }
+
+        sprites_root = (repo_root / "stage-renderer" / "public" / "assets" / "sprites").resolve()
+        if sprites_root.is_dir():
+            for sub in sorted(p for p in sprites_root.iterdir() if p.is_dir()):
+                ck = sub.name
+                sprite_emos: set[str] = set()
+                for img in sub.glob("*.png"):
+                    stem = img.stem
+                    for suffix in ("_closed", "_half", "_open"):
+                        if stem.endswith(suffix):
+                            emo = stem[: -len(suffix)].strip()
+                            if emo:
+                                sprite_emos.add(emo)
+                            break
+                if sprite_emos:
+                    if ck in chars_out:
+                        merged = sorted(set(chars_out[ck]["expressions"]) | sprite_emos)
+                        chars_out[ck]["expressions"] = merged
+                        chars_out[ck]["source"] = "live2d+sprites"
+                    else:
+                        chars_out[ck] = {
+                            "expressions": sorted(sprite_emos),
+                            "motions": [],
+                            "source": "sprites",
+                        }
+
+        return {
+            "live2d_available": l2d_available,
+            "live2d_hint": "" if l2d_available else "未检测到 Live2D 模型目录（可设置 KIRA_LIVE2D_DIR 或放入 assets/live2d/）",
+            "characters": chars_out,
+            "camera_framings": ["wide", "medium", "close_up", "extreme_closeup", "hard_cut_closeup"],
+            "camera_moves": ["none", "slow_push", "shift_return", "slow_pan", "dutch_left", "dutch_right"],
+            "camera_targets": ["auto", "left", "right", "center"],
+        }
+
     @app.get("/api/live2d/assets/{char_key}/{file_path:path}")
     async def get_live2d_asset(char_key: str, file_path: str) -> FileResponse:
         _validate_safe_segment(char_key, "char_key")
@@ -908,16 +985,97 @@ def create_app(
         proj_preview_dir = (preview_root / doc.project_id).resolve()
         preview_audio: list[dict[str, Any]] = []
         ready_audio_count = 0
+        seen_chars: set[str] = set()
+        seen_sprites: set[tuple[str, str]] = set()
+        seen_props: set[str] = set()
+        seen_sfx: set[str] = set()
+        seen_bgs: set[str] = set()
+
         for s in doc.shots:
             mshot = manifest_shots_by_id.get(s.shot_id, {})
+            mode_val = mshot.get("visual_mode") or getattr(s, "visual_mode", "stage_2d")
+            mode = str(getattr(mode_val, "value", mode_val) or "stage_2d").lower()
+            img_required = mode in {"static", "comfy_t2i"}
+            vid_required = mode in {"comfy_i2v", "comfy_lipsync"}
             img_rel = mshot.get("image_path") if "image_path" in mshot and mshot.get("image_path") else s.image
             vid_rel = mshot.get("video_clip") if "video_clip" in mshot else s.video_clip
-            img_entry = _check_rel("image", f"{s.shot_id} 画面", img_rel, shot_id=s.shot_id, required=True)
+            bg_ov = mshot.get("background") if "background" in mshot and mshot.get("background") else s.background
+            if bg_ov and str(bg_ov) not in seen_bgs:
+                seen_bgs.add(str(bg_ov))
+                bg_ov_entry = _check_rel("bg", f"{s.shot_id} 背景覆盖", bg_ov, shot_id=s.shot_id, required=True)
+                if bg_ov_entry:
+                    assets.append(bg_ov_entry)
+            img_entry = _check_rel("image", f"{s.shot_id} 画面", img_rel, shot_id=s.shot_id, required=img_required)
             if img_entry:
                 assets.append(img_entry)
-            vid_entry = _check_rel("video", f"{s.shot_id} 视频片段", vid_rel, shot_id=s.shot_id, required=True)
+            vid_entry = _check_rel("video", f"{s.shot_id} 视频片段", vid_rel, shot_id=s.shot_id, required=vid_required)
             if vid_entry:
                 assets.append(vid_entry)
+
+            # Collect characters & emotions across main speaker and stage slots
+            slot_pairs: list[tuple[str, str]] = [(s.character, s.emotion)]
+            if s.stage is not None:
+                for slot_obj in (s.stage.left, s.stage.right, s.stage.center):
+                    if slot_obj is not None:
+                        slot_pairs.append((slot_obj.character, slot_obj.emotion))
+            for ck, emo in slot_pairs:
+                ck_s = str(ck or "").strip()
+                if ck_s and ck_s not in seen_chars:
+                    seen_chars.add(ck_s)
+                    for mouth in ("closed", "half", "open"):
+                        ce = _check_rel(
+                            "char",
+                            f"立绘 · {ck_s} ({mouth})",
+                            f"assets/chars/{ck_s}_{mouth}.png",
+                            required=False,
+                        )
+                        if ce:
+                            assets.append(ce)
+                emo_s = str(emo or "").strip().lower()
+                if ck_s and emo_s and emo_s != "neutral" and (ck_s, emo_s) not in seen_sprites:
+                    seen_sprites.add((ck_s, emo_s))
+                    se = _check_rel(
+                        "sprite",
+                        f"表情差分 · {ck_s}/{emo_s}",
+                        f"assets/sprites/{ck_s}/{emo_s}_open.png",
+                        required=False,
+                    )
+                    if se:
+                        assets.append(se)
+
+            # Props & Q版 (chibi) stickers explicitly referenced in script
+            for prop in getattr(s, "props", None) or []:
+                p_img = getattr(prop, "image", None)
+                if not p_img or str(p_img) in seen_props:
+                    continue
+                seen_props.add(str(p_img))
+                is_chibi = str(getattr(prop, "style", "") or "").lower() == "chibi"
+                pe = _check_rel(
+                    "chibi" if is_chibi else "prop",
+                    f"{'Q版' if is_chibi else '道具'} · {prop.id}",
+                    p_img,
+                    shot_id=s.shot_id,
+                    required=True,
+                )
+                if pe:
+                    assets.append(pe)
+
+            # SFX cues explicitly referenced in script
+            for cue in getattr(s, "sfx", None) or []:
+                cname = str(getattr(cue, "name", "") or "").strip()
+                if not cname or cname in seen_sfx:
+                    continue
+                seen_sfx.add(cname)
+                sfxe = _check_rel(
+                    "sfx",
+                    f"音效 · {cname}",
+                    f"assets/sfx/{cname}.wav",
+                    shot_id=s.shot_id,
+                    required=True,
+                )
+                if sfxe:
+                    assets.append(sfxe)
+
             wav_path = (proj_preview_dir / f"{s.shot_id}.wav").resolve()
             wav_exists = preview_root in wav_path.parents and wav_path.is_file()
             dur, sr = _probe_wav_meta(wav_path) if wav_exists else (0.0, 0)
@@ -1169,7 +1327,17 @@ def create_app(
         if req.target_path:
             rel_path = _safe_asset_rel(req.target_path)
         else:
-            subdir_map = {"bgm": "assets/bgm", "bg": "assets/bg", "image": "assets/images", "video": "assets/videos"}
+            subdir_map = {
+                "bgm": "assets/bgm",
+                "bg": "assets/bg",
+                "image": "assets/images",
+                "video": "assets/videos",
+                "char": "assets/chars",
+                "sprite": "assets/sprites",
+                "prop": "assets/props",
+                "chibi": "assets/ganso_chibi",
+                "sfx": "assets/sfx",
+            }
             subdir = subdir_map.get(req.category, "assets/uploads")
             rel_path = f"{subdir}/{clean_name}"
         dest = (public_root / rel_path).resolve()

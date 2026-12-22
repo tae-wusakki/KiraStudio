@@ -913,7 +913,43 @@
       background: var(--panel-2); border: 1px solid var(--border);
       border-radius: 10px; padding: 12px;
     }
-    .layout-slot-card h3 { margin: 0 0 8px; font-size: 12.5px; }
+    .layout-slot-card h3 { margin: 0; font-size: 12.5px; }
+    .shot-strip-bar {
+      display: flex; align-items: stretch; gap: 6px; overflow-x: auto;
+      padding: 6px 2px 10px; margin-bottom: 10px;
+      border-bottom: 1px dashed var(--border);
+    }
+    .shot-strip-item {
+      border: 1px solid var(--border); background: var(--panel-2); color: var(--text-soft);
+      border-radius: 8px; padding: 6px 8px; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px;
+      white-space: nowrap; transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .shot-strip-item:hover { border-color: var(--border-strong); color: var(--text); }
+    .shot-strip-item.active {
+      border-color: var(--accent); background: var(--accent-soft); color: var(--text); font-weight: 700;
+    }
+    .strip-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--dot, var(--accent)); flex-shrink: 0; }
+    .strip-dur { margin-left: auto; font-size: 10.5px; opacity: 0.78; }
+    .stage-slot.is-speaking { box-shadow: 0 0 0 2px var(--accent), 0 8px 20px rgba(0, 0, 0, 0.35); }
+    .stage-slot.is-dim { opacity: 0.55; }
+    .stage-slot.is-empty { opacity: 0.35; border-style: dashed; cursor: default; }
+    .slot-card-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+    .slot-card-title { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .slot-card-toggles { display: inline-flex; align-items: center; gap: 10px; font-size: 11.5px; color: var(--text-soft); }
+    .inline-check { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+    .mid-cues-box {
+      margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--border);
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .mid-cues-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .mid-cue-row {
+      display: grid; grid-template-columns: 72px minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; align-items: center;
+    }
+    .mid-cue-row input, .mid-cue-row select { font-size: 11.5px; padding: 4px 6px; }
 
     /* Responsive */
     @media (max-width: 1260px) {
@@ -1215,19 +1251,23 @@
 
       <div id="assetsLayoutPanel" class="assets-subpanel" style="display:none;">
         <section class="card">
-          <div class="assets-toolbar" style="margin-bottom:12px;">
+          <div class="assets-toolbar" style="margin-bottom:10px;">
             <div class="section-title-group">
               <label class="control-group">
                 <span class="control-label">当前镜头</span>
                 <select id="layoutShotSelect"></select>
               </label>
-              <span class="meta-note">直接在画布拖动左右角色槽位，或用右侧参数微调后点「保存剧本」写回 YAML</span>
+              <span class="meta-note" id="stageTimelineTotal">共 0 镜</span>
             </div>
             <div class="section-actions">
+              <button type="button" class="btn-ghost btn-sm" id="layoutSwapBtn" title="交换左右槽位角色与站位">左 ↔ 右交换</button>
+              <button type="button" class="btn-ghost btn-sm" id="layoutResetBtn" title="复位当前镜头缩放和 XY 偏移">复位站位</button>
               <button type="button" class="btn-ghost btn-sm" id="layoutApplyOneBtn">应用到本镜</button>
               <button type="button" class="btn-primary btn-sm" id="layoutApplyAllBtn">应用到全部镜头</button>
             </div>
           </div>
+
+          <div class="shot-strip-bar" id="stageShotStrip" aria-label="镜头节拍条"></div>
 
           <div class="layout-editor-grid">
             <div class="stage-canvas-wrap">
@@ -1250,25 +1290,71 @@
 
             <div class="layout-controls-col">
               <div class="layout-slot-card">
-                <h3>左槽位 (left)</h3>
+                <h3>镜头与运镜（Camera DSL）</h3>
                 <div class="vt-row">
-                  <label class="vt-field"><span>角色</span><select id="layout_left_char"></select></label>
-                  <label class="vt-field"><span>表情 emotion</span><input id="layout_left_emotion" type="text" placeholder="neutral" /></label>
-                  <label class="vt-field"><span>动作 motion</span><input id="layout_left_motion" type="text" placeholder="可选" /></label>
-                  <label class="vt-field"><span>缩放 scale</span><input id="layout_left_scale" type="number" step="0.05" min="0.2" max="3" /></label>
-                  <label class="vt-field"><span>X 偏移</span><input id="layout_left_x" type="number" step="2" /></label>
-                  <label class="vt-field"><span>Y 偏移</span><input id="layout_left_y" type="number" step="2" /></label>
+                  <label class="vt-field"><span>景别 framing</span><select id="layout_cam_framing"></select></label>
+                  <label class="vt-field"><span>运镜 move</span><select id="layout_cam_move"></select></label>
+                  <label class="vt-field"><span>聚焦 target</span><select id="layout_cam_target"></select></label>
                 </div>
               </div>
+
               <div class="layout-slot-card">
-                <h3>右槽位 (right)</h3>
-                <div class="vt-row">
-                  <label class="vt-field"><span>角色</span><select id="layout_right_char"></select></label>
-                  <label class="vt-field"><span>表情 emotion</span><input id="layout_right_emotion" type="text" placeholder="neutral" /></label>
-                  <label class="vt-field"><span>动作 motion</span><input id="layout_right_motion" type="text" placeholder="可选" /></label>
-                  <label class="vt-field"><span>缩放 scale</span><input id="layout_right_scale" type="number" step="0.05" min="0.2" max="3" /></label>
-                  <label class="vt-field"><span>X 偏移</span><input id="layout_right_x" type="number" step="2" /></label>
-                  <label class="vt-field"><span>Y 偏移</span><input id="layout_right_y" type="number" step="2" /></label>
+                <div class="slot-card-head">
+                  <div class="slot-card-title">
+                    <h3>左槽位 (left)</h3>
+                    <span class="badge neutral" id="layout_left_meta_badge">未检测</span>
+                  </div>
+                  <div class="slot-card-toggles">
+                    <label class="inline-check"><input type="checkbox" id="layout_left_enabled" checked /> 启用</label>
+                    <label class="inline-check"><input type="checkbox" id="layout_left_speaking" /> 说话中</label>
+                  </div>
+                </div>
+                <div id="layout_left_body">
+                  <div class="vt-row">
+                    <label class="vt-field"><span>角色</span><select id="layout_left_char"></select></label>
+                    <label class="vt-field"><span>表情 emotion（自动识别）</span><select id="layout_left_emotion"></select></label>
+                    <label class="vt-field"><span>动作 motion（自动识别）</span><select id="layout_left_motion"></select></label>
+                    <label class="vt-field"><span>缩放 scale</span><input id="layout_left_scale" type="number" step="0.05" min="0.2" max="3" /></label>
+                    <label class="vt-field"><span>X 偏移</span><input id="layout_left_x" type="number" step="2" /></label>
+                    <label class="vt-field"><span>Y 偏移</span><input id="layout_left_y" type="number" step="2" /></label>
+                  </div>
+                  <div class="mid-cues-box">
+                    <div class="mid-cues-head">
+                      <span class="meta-note">句内微表演（mid_cues）</span>
+                      <button type="button" class="btn-ghost btn-sm" id="layout_left_add_midcue">+ 添加切换点</button>
+                    </div>
+                    <div id="layout_left_midcues"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="layout-slot-card">
+                <div class="slot-card-head">
+                  <div class="slot-card-title">
+                    <h3>右槽位 (right)</h3>
+                    <span class="badge neutral" id="layout_right_meta_badge">未检测</span>
+                  </div>
+                  <div class="slot-card-toggles">
+                    <label class="inline-check"><input type="checkbox" id="layout_right_enabled" checked /> 启用</label>
+                    <label class="inline-check"><input type="checkbox" id="layout_right_speaking" /> 说话中</label>
+                  </div>
+                </div>
+                <div id="layout_right_body">
+                  <div class="vt-row">
+                    <label class="vt-field"><span>角色</span><select id="layout_right_char"></select></label>
+                    <label class="vt-field"><span>表情 emotion（自动识别）</span><select id="layout_right_emotion"></select></label>
+                    <label class="vt-field"><span>动作 motion（自动识别）</span><select id="layout_right_motion"></select></label>
+                    <label class="vt-field"><span>缩放 scale</span><input id="layout_right_scale" type="number" step="0.05" min="0.2" max="3" /></label>
+                    <label class="vt-field"><span>X 偏移</span><input id="layout_right_x" type="number" step="2" /></label>
+                    <label class="vt-field"><span>Y 偏移</span><input id="layout_right_y" type="number" step="2" /></label>
+                  </div>
+                  <div class="mid-cues-box">
+                    <div class="mid-cues-head">
+                      <span class="meta-note">句内微表演（mid_cues）</span>
+                      <button type="button" class="btn-ghost btn-sm" id="layout_right_add_midcue">+ 添加切换点</button>
+                    </div>
+                    <div id="layout_right_midcues"></div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -2494,25 +2580,38 @@
             .join("");
           reqBody.innerHTML = items
             .map((a, i) => {
+              const isReq = a.required !== false;
               const pill = a.exists
                 ? `<span class="badge green">已就绪</span>`
-                : `<span class="badge red">缺素材</span>`;
+                : isReq
+                  ? `<span class="badge red">缺素材</span>`
+                  : `<span class="badge neutral">可选</span>`;
               const cat = escapeHtml(a.category || "image");
               const sid = escapeHtml(a.shot_id || "");
               const tpath = escapeHtml(a.path || "");
+              const rowCls = !a.exists && isReq ? "asset-row-missing" : "";
+              const noteText = a.exists
+                ? fmtBytesShort(a.size_bytes)
+                : isReq
+                  ? "缺失（未做占位替换）"
+                  : "当前模式非必需（未做占位替换）";
               return `
-                <tr class="${a.exists ? "" : "asset-row-missing"}">
+                <tr class="${rowCls}">
                   <td>${escapeHtml(a.label || "-")}</td>
                   <td class="asset-path-cell"><code>${tpath}</code></td>
                   <td>${pill}</td>
-                  <td class="meta-note">${a.exists ? fmtBytesShort(a.size_bytes) : "缺失（未做占位替换）"}</td>
+                  <td class="meta-note">${noteText}</td>
                   <td>
                     <div class="asset-actions-cell">
                       <label class="btn-ghost btn-sm asset-upload-btn">上传<input type="file" hidden data-upload-idx="${i}" data-upload-cat="${cat}" data-upload-shot="${sid}" data-upload-path="${tpath}" /></label>
-                      <select class="asset-bind-select" data-bind-cat="${cat}" data-bind-shot="${sid}" ${libOptions ? "" : "disabled"}>
-                        <option value="">${libOptions ? "选已有素材…" : "库内暂无文件"}</option>
-                        ${libOptions}
-                      </select>
+                      ${
+                        ["bgm", "bg", "image", "video"].includes(a.category)
+                          ? `<select class="asset-bind-select" data-bind-cat="${cat}" data-bind-shot="${sid}" ${libOptions ? "" : "disabled"}>
+                               <option value="">${libOptions ? "选已有素材…" : "库内暂无文件"}</option>
+                               ${libOptions}
+                             </select>`
+                          : ""
+                      }
                     </div>
                   </td>
                 </tr>`;
@@ -2651,6 +2750,98 @@
       return sl;
     }
 
+    function getCharStageMeta(charKey) {
+      const map = state.stageOptions?.characters || {};
+      return map[charKey] || { expressions: [], motions: [], source: "" };
+    }
+
+    function buildSelectOptions(list, currentVal, emptyLabel = null) {
+      const uniq = Array.from(new Set((list || []).filter(Boolean)));
+      const parts = [];
+      if (emptyLabel !== null) {
+        parts.push(`<option value="" ${!currentVal ? "selected" : ""}>${escapeHtml(emptyLabel)}</option>`);
+      }
+      if (currentVal && !uniq.includes(currentVal)) {
+        parts.push(`<option value="${escapeHtml(currentVal)}" selected>${escapeHtml(currentVal)} (当前)</option>`);
+      }
+      uniq.forEach((v) => {
+        parts.push(`<option value="${escapeHtml(v)}" ${v === currentVal ? "selected" : ""}>${escapeHtml(v)}</option>`);
+      });
+      return parts.join("");
+    }
+
+    function renderStageShotStrip(activeIdx) {
+      const strip = $("stageShotStrip");
+      const totalEl = $("stageTimelineTotal");
+      if (!strip || !state.script?.shots?.length) return;
+      const audioMap = {};
+      (state.lastAssetReport?.preview_audio || []).forEach((a) => {
+        audioMap[a.shot_id] = Number(a.duration_sec || 0);
+      });
+      let totalSec = 0;
+      const chips = state.script.shots.map((s, i) => {
+        const dur = audioMap[s.shot_id] > 0 ? audioMap[s.shot_id] : 2.0;
+        const pause = Number(s.pause_after || 0);
+        const span = dur + pause;
+        totalSec += span;
+        const color = charColor(s.character);
+        const activeCls = i === activeIdx ? "active" : "";
+        return `
+          <button type="button" class="shot-strip-item ${activeCls}" data-strip-idx="${i}" style="flex:${Math.max(1, span).toFixed(2)} 1 78px; --dot:${color};" title="${escapeHtml(s.shot_id)} · ${escapeHtml(s.character)} · ${span.toFixed(1)}s">
+            <span class="strip-dot"></span>
+            <span class="strip-id">${escapeHtml(s.shot_id)}</span>
+            <span class="strip-dur">${dur.toFixed(1)}s</span>
+          </button>`;
+      });
+      strip.innerHTML = chips.join("");
+      if (totalEl) totalEl.textContent = `总时长估算 ${totalSec.toFixed(1)}s · 共 ${state.script.shots.length} 镜`;
+      strip.querySelectorAll("[data-strip-idx]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const sel = $("layoutShotSelect");
+          if (sel) sel.value = btn.dataset.stripIdx;
+          renderStageLayoutEditor();
+        });
+      });
+    }
+
+    function renderMidCuesList(shot, side, sl) {
+      const host = $(`layout_${side}_midcues`);
+      if (!host) return;
+      const cues = Array.isArray(sl.mid_cues) ? sl.mid_cues : [];
+      const meta = getCharStageMeta(sl.character);
+      if (!cues.length) {
+        host.innerHTML = `<div class="meta-note">暂无句内切换点</div>`;
+        return;
+      }
+      host.innerHTML = cues
+        .map((c, ci) => {
+          return `
+            <div class="mid-cue-row" data-mc-side="${side}" data-mc-idx="${ci}">
+              <input type="number" step="0.1" min="0" class="mc-sec" value="${Number(c.at_sec || 0)}" title="触发秒数" />
+              <select class="mc-emo" title="切换表情">${buildSelectOptions(meta.expressions, c.emotion || "", "不变")}</select>
+              <select class="mc-mot" title="切换动作">${buildSelectOptions(meta.motions, c.motion || "", "不变")}</select>
+              <button type="button" class="btn-danger btn-sm mc-del" title="删除">×</button>
+            </div>`;
+        })
+        .join("");
+      host.querySelectorAll(".mid-cue-row").forEach((row) => {
+        const ci = Number(row.dataset.mcIdx);
+        row.querySelector(".mc-sec")?.addEventListener("input", (e) => {
+          cues[ci].at_sec = Math.max(0, Number(e.target.value) || 0);
+        });
+        row.querySelector(".mc-emo")?.addEventListener("change", (e) => {
+          cues[ci].emotion = e.target.value || null;
+        });
+        row.querySelector(".mc-mot")?.addEventListener("change", (e) => {
+          cues[ci].motion = e.target.value || null;
+        });
+        row.querySelector(".mc-del")?.addEventListener("click", () => {
+          cues.splice(ci, 1);
+          renderMidCuesList(shot, side, sl);
+        });
+      });
+    }
+
     function renderStageLayoutEditor() {
       const sel = $("layoutShotSelect");
       const canvas = $("stageLayoutCanvas");
@@ -2665,6 +2856,8 @@
       const isWide = String(state.script.aspect_ratio || "9:16") === "16:9";
       canvas.classList.toggle("wide", isWide);
 
+      renderStageShotStrip(idx);
+
       const bgInfo = (state.lastAssetReport?.assets || []).find((a) => a.category === "bg");
       const shotImgInfo = (state.lastAssetReport?.assets || []).find((a) => a.category === "image" && a.shot_id === shot.shot_id);
       const bgCandidate = shotImgInfo?.exists ? shotImgInfo : bgInfo?.exists ? bgInfo : null;
@@ -2677,31 +2870,93 @@
         }
       }
 
+      const cam = shot.camera || { framing: "wide", move: "none", target: "auto" };
+      const fEl = $("layout_cam_framing");
+      const mvEl = $("layout_cam_move");
+      const tgEl = $("layout_cam_target");
+      if (fEl) {
+        fEl.innerHTML = buildSelectOptions(
+          state.stageOptions?.camera_framings || ["wide", "medium", "close_up", "extreme_closeup", "hard_cut_closeup"],
+          cam.framing || "wide"
+        );
+      }
+      if (mvEl) {
+        mvEl.innerHTML = buildSelectOptions(
+          state.stageOptions?.camera_moves || ["none", "slow_push", "shift_return", "slow_pan", "dutch_left", "dutch_right"],
+          cam.move || "none"
+        );
+      }
+      if (tgEl) {
+        tgEl.innerHTML = buildSelectOptions(
+          state.stageOptions?.camera_targets || ["auto", "left", "right", "center"],
+          cam.target || "auto"
+        );
+      }
+
       const charOpts = (chosen) =>
         state.characters
           .map((c) => `<option value="${escapeHtml(c.key)}" ${c.key === chosen ? "selected" : ""}>${escapeHtml(c.display_name)} (${escapeHtml(c.key)})</option>`)
           .join("");
 
+      const hasExplicitStage = Boolean(shot.stage);
+      const anySpeaking = Boolean(shot.stage?.left?.speaking || shot.stage?.right?.speaking);
+
       ["left", "right"].forEach((side) => {
-        const sl = ensureSlotObj(shot, side);
+        const slotEnabled = !hasExplicitStage || Boolean(shot.stage && shot.stage[side]);
+        const enableEl = $(`layout_${side}_enabled`);
+        if (enableEl) enableEl.checked = slotEnabled;
+        const bodyEl = $(`layout_${side}_body`);
+        if (bodyEl) bodyEl.style.opacity = slotEnabled ? "1" : "0.45";
+
         const box = $(side === "left" ? "stageSlotLeft" : "stageSlotRight");
+        if (!slotEnabled) {
+          if (box) {
+            box.classList.add("is-empty");
+            box.classList.remove("is-speaking", "is-dim");
+            box.style.transform = "none";
+            box.querySelector(".slot-char-name").textContent = "空槽位";
+            box.querySelector(".slot-meta").textContent = "已隐藏";
+          }
+          const badgeEl = $(`layout_${side}_meta_badge`);
+          if (badgeEl) badgeEl.textContent = "已留空";
+          return;
+        }
+        const sl = ensureSlotObj(shot, side);
+        const isSpeaking = Boolean(sl.speaking);
         if (box) {
+          box.classList.remove("is-empty");
+          box.classList.toggle("is-speaking", isSpeaking);
+          box.classList.toggle("is-dim", anySpeaking && !isSpeaking);
           box.style.transform = `translate(${Number(sl.offset_x || 0)}px, ${Number(sl.offset_y || 0)}px) scale(${Number(sl.scale || 1)})`;
           box.querySelector(".slot-char-name").textContent = sl.character || "-";
-          box.querySelector(".slot-meta").textContent = `${sl.emotion || "neutral"}${sl.motion ? ` · ${sl.motion}` : ""}`;
+          box.querySelector(".slot-meta").textContent = `${sl.emotion || "neutral"}${sl.motion ? ` · ${sl.motion}` : ""}${isSpeaking ? " · 说话" : ""}`;
         }
+
+        const meta = getCharStageMeta(sl.character);
+        const badgeEl = $(`layout_${side}_meta_badge`);
+        if (badgeEl) {
+          const emoCount = meta.expressions.length;
+          const motCount = meta.motions.length;
+          badgeEl.textContent = meta.source
+            ? `${meta.source} · ${emoCount} 表情 / ${motCount} 动作`
+            : "未检测到该角色模型/差分";
+        }
+
         const cEl = $(`layout_${side}_char`);
         const eEl = $(`layout_${side}_emotion`);
         const mEl = $(`layout_${side}_motion`);
         const sEl = $(`layout_${side}_scale`);
         const xEl = $(`layout_${side}_x`);
         const yEl = $(`layout_${side}_y`);
+        const spEl = $(`layout_${side}_speaking`);
         if (cEl) cEl.innerHTML = charOpts(sl.character);
-        if (eEl) eEl.value = sl.emotion || "neutral";
-        if (mEl) mEl.value = sl.motion || "";
+        if (eEl) eEl.innerHTML = buildSelectOptions(meta.expressions.length ? meta.expressions : ["neutral"], sl.emotion || "neutral");
+        if (mEl) mEl.innerHTML = buildSelectOptions(meta.motions, sl.motion || "", "无动作");
         if (sEl) sEl.value = String(Number(sl.scale || 1).toFixed(2));
         if (xEl) xEl.value = String(Math.round(Number(sl.offset_x || 0)));
         if (yEl) yEl.value = String(Math.round(Number(sl.offset_y || 0)));
+        if (spEl) spEl.checked = isSpeaking;
+        renderMidCuesList(shot, side, sl);
       });
     }
 
@@ -2716,7 +2971,7 @@
       box.addEventListener("pointerdown", (e) => {
         const idx = Number($("layoutShotSelect")?.value || 0);
         const shot = state.script?.shots?.[idx];
-        if (!shot) return;
+        if (!shot || box.classList.contains("is-empty")) return;
         const sl = ensureSlotObj(shot, side);
         startX = e.clientX;
         startY = e.clientY;
@@ -2748,25 +3003,122 @@
     if ($("subtabChecklistBtn")) $("subtabChecklistBtn").addEventListener("click", () => switchAssetsSubtab("checklist"));
     if ($("subtabLayoutBtn")) $("subtabLayoutBtn").addEventListener("click", () => switchAssetsSubtab("layout"));
     if ($("layoutShotSelect")) $("layoutShotSelect").addEventListener("change", () => renderStageLayoutEditor());
+    ["framing", "move", "target"].forEach((k) => {
+      const el = $(`layout_cam_${k}`);
+      if (!el) return;
+      el.addEventListener("change", () => {
+        const idx = Number($("layoutShotSelect")?.value || 0);
+        const shot = state.script?.shots?.[idx];
+        if (!shot) return;
+        if (!shot.camera) shot.camera = { framing: "wide", move: "none", target: "auto" };
+        shot.camera[k] = el.value;
+      });
+    });
     ["left", "right"].forEach((side) => {
-      ["char", "emotion", "motion", "scale", "x", "y"].forEach((f) => {
-        const el = $(`layout_${side}_${f}`);
-        if (!el) return;
-        el.addEventListener("input", () => {
+      const enEl = $(`layout_${side}_enabled`);
+      if (enEl) {
+        enEl.addEventListener("change", () => {
+          const idx = Number($("layoutShotSelect")?.value || 0);
+          const shot = state.script?.shots?.[idx];
+          if (!shot) return;
+          if (!shot.stage) shot.stage = {};
+          if (enEl.checked) {
+            ensureSlotObj(shot, side);
+          } else {
+            shot.stage[side] = null;
+          }
+          renderStageLayoutEditor();
+        });
+      }
+      const spEl = $(`layout_${side}_speaking`);
+      if (spEl) {
+        spEl.addEventListener("change", () => {
           const idx = Number($("layoutShotSelect")?.value || 0);
           const shot = state.script?.shots?.[idx];
           if (!shot) return;
           const sl = ensureSlotObj(shot, side);
-          if (f === "char") sl.character = el.value;
-          else if (f === "emotion") sl.emotion = el.value;
-          else if (f === "motion") sl.motion = el.value.trim() || null;
-          else if (f === "scale") sl.scale = Math.max(0.2, Math.min(3.0, Number(el.value) || 1.0));
-          else if (f === "x") sl.offset_x = Number(el.value) || 0;
-          else if (f === "y") sl.offset_y = Number(el.value) || 0;
+          sl.speaking = spEl.checked;
+          if (spEl.checked) {
+            const other = side === "left" ? "right" : "left";
+            if (shot.stage?.[other]) shot.stage[other].speaking = false;
+          }
+          renderStageLayoutEditor();
+        });
+      }
+      const addMcBtn = $(`layout_${side}_add_midcue`);
+      if (addMcBtn) {
+        addMcBtn.addEventListener("click", () => {
+          const idx = Number($("layoutShotSelect")?.value || 0);
+          const shot = state.script?.shots?.[idx];
+          if (!shot) return;
+          const sl = ensureSlotObj(shot, side);
+          if (!Array.isArray(sl.mid_cues)) sl.mid_cues = [];
+          sl.mid_cues.push({ at_sec: 1.0, emotion: null, motion: null });
+          renderMidCuesList(shot, side, sl);
+        });
+      }
+      ["char", "emotion", "motion", "scale", "x", "y"].forEach((f) => {
+        const el = $(`layout_${side}_${f}`);
+        if (!el) return;
+        const evt = el.tagName === "SELECT" ? "change" : "input";
+        el.addEventListener(evt, () => {
+          const idx = Number($("layoutShotSelect")?.value || 0);
+          const shot = state.script?.shots?.[idx];
+          if (!shot) return;
+          const sl = ensureSlotObj(shot, side);
+          if (f === "char") {
+            sl.character = el.value;
+            const meta = getCharStageMeta(el.value);
+            if (meta.expressions.length && !meta.expressions.includes(sl.emotion)) {
+              sl.emotion = meta.expressions[0];
+            }
+            if (sl.motion && meta.motions.length && !meta.motions.includes(sl.motion)) {
+              sl.motion = null;
+            }
+          } else if (f === "emotion") {
+            sl.emotion = el.value;
+          } else if (f === "motion") {
+            sl.motion = el.value.trim() || null;
+          } else if (f === "scale") {
+            sl.scale = Math.max(0.2, Math.min(3.0, Number(el.value) || 1.0));
+          } else if (f === "x") {
+            sl.offset_x = Number(el.value) || 0;
+          } else if (f === "y") {
+            sl.offset_y = Number(el.value) || 0;
+          }
           renderStageLayoutEditor();
         });
       });
     });
+    if ($("layoutSwapBtn")) {
+      $("layoutSwapBtn").addEventListener("click", () => {
+        const idx = Number($("layoutShotSelect")?.value || 0);
+        const shot = state.script?.shots?.[idx];
+        if (!shot) return;
+        if (!shot.stage) shot.stage = {};
+        const tmp = shot.stage.left || null;
+        shot.stage.left = shot.stage.right || null;
+        shot.stage.right = tmp;
+        renderStageLayoutEditor();
+        showToast("已交换左右槽位（待保存）", "info");
+      });
+    }
+    if ($("layoutResetBtn")) {
+      $("layoutResetBtn").addEventListener("click", () => {
+        const idx = Number($("layoutShotSelect")?.value || 0);
+        const shot = state.script?.shots?.[idx];
+        if (!shot?.stage) return;
+        ["left", "right"].forEach((side) => {
+          if (shot.stage[side]) {
+            shot.stage[side].scale = 1.0;
+            shot.stage[side].offset_x = 0;
+            shot.stage[side].offset_y = 0;
+          }
+        });
+        renderStageLayoutEditor();
+        showToast("已复位当前镜头站位与缩放（待保存）", "info");
+      });
+    }
     if ($("layoutApplyOneBtn")) {
       $("layoutApplyOneBtn").addEventListener("click", () => {
         setDirty(true);
@@ -2791,9 +3143,10 @@
       const pid = state.script.project_id;
       const qs = state.scriptName ? `?script_name=${encodeURIComponent(state.scriptName)}` : "";
       try {
-        const [res, libRes] = await Promise.all([
+        const [res, libRes, optRes] = await Promise.all([
           fetch(`/api/assets/${encodeURIComponent(pid)}${qs}`),
           fetch(`/api/assets/${encodeURIComponent(pid)}/library`),
+          fetch("/api/stage/options"),
         ]);
         if (!res.ok) throw new Error(await res.text());
         const report = await res.json();
@@ -2802,6 +3155,9 @@
           state.assetLibrary = Array.isArray(libData.files) ? libData.files : [];
         } else {
           state.assetLibrary = [];
+        }
+        if (optRes.ok) {
+          state.stageOptions = await optRes.json();
         }
         renderStageAssets(report);
       } catch (err) {
