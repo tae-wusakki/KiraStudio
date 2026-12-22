@@ -1,9 +1,11 @@
 import http from "node:http";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
-import { evaluateCameraFrame } from "./camera_math.mjs";
+import { evaluateCameraFrame, resolveCameraSpec } from "./camera_math.mjs";
 
 const PROJECT_ROOT = path.resolve(import.meta.dirname, "..");
 const REPO_ROOT = path.resolve(PROJECT_ROOT, "..");
@@ -25,9 +27,17 @@ const OUT_DIR = getArg(
   "--out-dir",
   process.env.KIRA_ALPHA_OUT_DIR || path.join(REPO_ROOT, "output", "demo_sample", "edit_bundle", "02_characters_30fps_alpha")
 );
-
+const CACHE_DIR = path.resolve(
+  getArg(
+    "--cache-dir",
+    process.env.KIRA_VIDEO_CACHE_DIR || path.join(REPO_ROOT, "output", ".video_cache", "live2d_30fps")
+  )
+);
+const NO_CACHE = args.includes("--no-cache");
 const QUICK_S01_OUT = getArg("--quick-s01", null);
 const QUICK_MOUTH_OUT = getArg("--quick-mouth", null);
+
+const CACHE_SCHEMA_VERSION = "v1";
 
 const STAGE_W = 1080;
 const STAGE_SPLIT_Y = 980;
@@ -312,6 +322,7 @@ const BAKER_HTML = `<!doctype html>
       const app = window.__app;
       const model = window.__models[charKey];
       if (!model) throw new Error("Missing char " + charKey);
+      window.__breathClockSec = 0;
       if (expName) {
         try { await model.expression(expName); } catch (e) {}
       }
@@ -522,10 +533,18 @@ const BAKER_HTML = `<!doctype html>
 </html>`;
 
 function startServer() {
+  const envVendorDir = process.env.KIRA_LIVE2D_VENDOR_DIR ? path.resolve(process.env.KIRA_LIVE2D_VENDOR_DIR) : null;
+  const pickVendor = (fname, fallback) => {
+    if (envVendorDir) {
+      const cand = path.join(envVendorDir, fname);
+      if (fs.existsSync(cand)) return cand;
+    }
+    return fallback;
+  };
   const vendorFiles = {
-    "/vendor/live2d.min.js": path.join(PROJECT_ROOT, "vendor", "live2d.min.js"),
-    "/vendor/pixi.min.js": path.join(PROJECT_ROOT, "node_modules", "pixi.js", "dist", "browser", "pixi.min.js"),
-    "/vendor/cubism2.min.js": path.join(PROJECT_ROOT, "node_modules", "pixi-live2d-display", "dist", "cubism2.min.js"),
+    "/vendor/live2d.min.js": pickVendor("live2d.min.js", path.join(PROJECT_ROOT, "vendor", "live2d.min.js")),
+    "/vendor/pixi.min.js": pickVendor("pixi.min.js", path.join(PROJECT_ROOT, "node_modules", "pixi.js", "dist", "browser", "pixi.min.js")),
+    "/vendor/cubism2.min.js": pickVendor("cubism2.min.js", path.join(PROJECT_ROOT, "node_modules", "pixi-live2d-display", "dist", "cubism2.min.js")),
   };
   const server = http.createServer((req, res) => {
     let reqPath;
@@ -542,6 +561,11 @@ function startServer() {
       return;
     }
     if (vendorFiles[reqPath]) {
+      if (!fs.existsSync(vendorFiles[reqPath])) {
+        res.writeHead(404);
+        res.end(`Vendor file missing: ${reqPath}`);
+        return;
+      }
       res.writeHead(200, { "Content-Type": "application/javascript; charset=utf-8" });
       fs.createReadStream(vendorFiles[reqPath]).pipe(res);
       return;
@@ -650,6 +674,154 @@ function sampleMouthAt30fps(shot, speaking, nFrames, isMockProvider) {
   return { samples: out, synthetic: useSynthetic };
 }
 
+export function getAssetFingerprint(charKey, modelsRoot = RESOLVED_MODELS_ROOT) {
+  if (!charKey || charKey === "__empty__") return null;
+  const charDir = path.join(path.resolve(modelsRoot), charKey);
+  const statOne = (fname) => {
+    const fp = path.join(charDir, fname);
+    if (!fs.existsSync(fp)) return null;
+    const st = fs.statSync(fp);
+    return { size: st.size, mtimeMs: Math.round(st.mtimeMs) };
+  };
+  return {
+    model_json: statOne("model.json"),
+    meta_json: statOne("meta.json"),
+  };
+}
+
+export function computeShotCacheKey(params) {
+  const mouthQuantized = Array.isArray(params.mouthSamples)
+    ? params.mouthSamples.map((v) => Math.round(Number(v || 0) * 1000) / 1000)
+    : [];
+  const rawCues = params.midCuesByFrame || {};
+  const sortedCueKeys = Object.keys(rawCues).sort((a, b) => Number(a) - Number(b));
+  const midCuesCanonical = {};
+  for (const k of sortedCueKeys) {
+    const c = rawCues[k] || {};
+    midCuesCanonical[String(k)] = {
+      expName: c.expName ?? null,
+      motionGroup: c.motionGroup ?? null,
+      emotion: c.emotion ?? null,
+    };
+  }
+  const cam = params.camera || null;
+  const cameraCanonical = cam
+    ? {
+        framing: cam.framing ?? "wide",
+        move: cam.move ?? "none",
+        target: cam.target ?? "auto",
+        intensity: Math.round(Number(cam.intensity ?? 1.0) * 1000) / 1000,
+        transition_frames: Number(cam.transition_frames ?? 8),
+        activeSpeakerSide: cam.activeSpeakerSide ?? "center",
+      }
+    : null;
+  const canonical = {
+    schema_version: CACHE_SCHEMA_VERSION,
+    side: params.side,
+    character: params.character || "__empty__",
+    nFrames: Number(params.nFrames),
+    expName: params.expName ?? null,
+    emotion: params.emotion ?? null,
+    motionGroup: params.motionGroup ?? null,
+    allowClosedEyes: Boolean(params.allowClosedEyes),
+    speaking: Boolean(params.speaking),
+    enter: Boolean(params.enter),
+    exit: Boolean(params.exit),
+    prevSpeaking: Boolean(params.prevSpeaking),
+    mouthSamples: mouthQuantized,
+    midCuesByFrame: midCuesCanonical,
+    camera: cameraCanonical,
+    assetFingerprint: params.assetFingerprint ?? null,
+  };
+  return crypto.createHash("sha256").update(JSON.stringify(canonical), "utf8").digest("hex").slice(0, 20);
+}
+
+function escapeConcatPath(filePath) {
+  return path.resolve(filePath).replace(/\\/g, "/").replace(/'/g, "'\\''");
+}
+
+function probeReadFrames(mediaPath) {
+  const proc = spawnSync(
+    "ffprobe",
+    [
+      "-v", "error",
+      "-select_streams", "v:0",
+      "-count_frames",
+      "-show_entries", "stream=nb_read_frames",
+      "-of", "csv=p=0",
+      mediaPath,
+    ],
+    { encoding: "utf8" }
+  );
+  if (proc.status !== 0) {
+    throw new Error(`ffprobe failed on ${mediaPath} (exit=${proc.status}): ${proc.stderr || proc.stdout}`);
+  }
+  const parsed = Number(String(proc.stdout || "").trim().split(/\r?\n/)[0]);
+  if (!Number.isFinite(parsed)) {
+    throw new Error(`ffprobe returned invalid frame count for ${mediaPath}: '${proc.stdout}'`);
+  }
+  return parsed;
+}
+
+function concatClips(clipPaths, outPath, expectedFrames, kind) {
+  const listPath = `${outPath}.concat.${process.pid}.txt`;
+  const listBody = clipPaths.map((cp) => `file '${escapeConcatPath(cp)}'`).join("\n") + "\n";
+  fs.writeFileSync(listPath, listBody, { encoding: "utf8" });
+  const tStart = Date.now();
+  try {
+    const copyProc = spawnSync(
+      "ffmpeg",
+      ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listPath, "-c", "copy", outPath],
+      { encoding: "utf8" }
+    );
+    if (copyProc.status === 0) {
+      const actual = probeReadFrames(outPath);
+      if (actual === expectedFrames) {
+        return { method: "copy", frames: actual, ms: Date.now() - tStart };
+      }
+      if (kind !== "webm") {
+        throw new Error(`CONCAT FRAME ASSERT FAIL (${kind}): expected=${expectedFrames} actual=${actual} out=${outPath}`);
+      }
+      console.log(`[30fps-cache] webm copy frame drift (${actual} != ${expectedFrames}), falling back to re-encode concat`);
+    } else if (kind !== "webm") {
+      throw new Error(`ffmpeg concat -c copy failed (${kind}): ${copyProc.stderr}`);
+    }
+
+    // Fallback re-encode concat for VP9 WebM when stream copy drifts frame count
+    const reencProc = spawnSync(
+      "ffmpeg",
+      [
+        "-y", "-loglevel", "error",
+        "-f", "concat", "-safe", "0", "-i", listPath,
+        "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p",
+        "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
+        "-crf", "24", "-b:v", "0",
+        "-deadline", "realtime", "-cpu-used", "6", "-auto-alt-ref", "0",
+        "-an", outPath,
+      ],
+      { encoding: "utf8" }
+    );
+    if (reencProc.status !== 0) {
+      throw new Error(`ffmpeg fallback re-encode concat failed (${kind}): ${reencProc.stderr}`);
+    }
+    const actualRe = probeReadFrames(outPath);
+    if (actualRe !== expectedFrames) {
+      throw new Error(`CONCAT RE-ENCODE FRAME ASSERT FAIL (${kind}): expected=${expectedFrames} actual=${actualRe} out=${outPath}`);
+    }
+    return { method: "reencode", frames: actualRe, ms: Date.now() - tStart };
+  } finally {
+    fs.rmSync(listPath, { force: true });
+  }
+}
+
+function isValidCachedFile(filePath) {
+  try {
+    return fs.existsSync(filePath) && fs.statSync(filePath).size > 0;
+  } catch (_err) {
+    return false;
+  }
+}
+
 async function main() {
   const t0 = Date.now();
   const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, "utf-8"));
@@ -657,6 +829,9 @@ async function main() {
   const webmOutDir = path.join(PROJECT_ROOT, "public", "assets", "clips_30fps", manifest.project_id);
   fs.mkdirSync(OUT_DIR, { recursive: true });
   fs.mkdirSync(webmOutDir, { recursive: true });
+  if (!QUICK_S01_OUT && !QUICK_MOUTH_OUT) {
+    fs.mkdirSync(CACHE_DIR, { recursive: true });
+  }
 
   const charKeys = new Set();
   for (const shot of manifest.shots || []) {
@@ -666,43 +841,150 @@ async function main() {
     }
   }
   const charMeta = {};
+  const charFingerprints = {};
   for (const ck of charKeys) {
     charMeta[ck] = loadCharacterMeta(ck);
+    charFingerprints[ck] = getAssetFingerprint(ck, RESOLVED_MODELS_ROOT);
   }
-
-  const { server, port } = await startServer();
-  const baseUrl = `http://127.0.0.1:${port}`;
-  const launchOpts = {
-    headless: true,
-    args: ["--enable-webgl", "--ignore-gpu-blocklist", "--use-gl=angle", "--use-angle=swiftshader"],
-  };
-  if (CHROME_EXE && fs.existsSync(CHROME_EXE)) {
-    launchOpts.executablePath = CHROME_EXE;
-  }
-  const browser = await chromium.launch(launchOpts);
 
   const leftMov = path.join(OUT_DIR, "left_character_30fps_alpha.mov");
   const rightMov = path.join(OUT_DIR, "right_character_30fps_alpha.mov");
   const leftWebm = path.join(webmOutDir, "left_30fps_alpha.webm");
   const rightWebm = path.join(webmOutDir, "right_30fps_alpha.webm");
 
-  const writers = (QUICK_S01_OUT || QUICK_MOUTH_OUT) ? null : {
-    left: [
-      { kind: "prores", writer: makeProresWriter(leftMov) },
-      { kind: "webm", writer: makeWebmAlphaWriter(leftWebm) },
-    ],
-    right: [
-      { kind: "prores", writer: makeProresWriter(rightMov) },
-      { kind: "webm", writer: makeWebmAlphaWriter(rightWebm) },
-    ],
-  };
+  // Plan per-shot cache entries BEFORE launching Chromium (100% hit skips browser completely!)
+  const shotPlans = { left: [], right: [] };
+  let totalMisses = 0;
+  if (!QUICK_S01_OUT && !QUICK_MOUTH_OUT) {
+    for (const side of ["left", "right"]) {
+      let prevChar = null;
+      let prevSpeaking = false;
+      for (let sIdx = 0; sIdx < manifest.shots.length; sIdx++) {
+        const shot = manifest.shots[sIdx];
+        const audioFrames = Math.max(1, Math.round(shot.duration_sec * CLIP_FPS));
+        const pauseFrames = Math.max(0, Math.round((shot.pause_after || 0) * CLIP_FPS));
+        const nFrames = Math.max(15, audioFrames + pauseFrames);
+        const slot = shot.stage?.[side];
+        const nextSlot = sIdx + 1 < manifest.shots.length ? manifest.shots[sIdx + 1].stage?.[side] : null;
+        const nextChar = nextSlot ? nextSlot.character : null;
+        const activeSpeakerSide = shot.stage?.left?.speaking
+          ? "left"
+          : shot.stage?.right?.speaking
+          ? "right"
+          : "center";
 
+        if (!slot) {
+          const cacheKey = computeShotCacheKey({
+            side,
+            character: "__empty__",
+            nFrames,
+            expName: null,
+            emotion: null,
+            motionGroup: null,
+            allowClosedEyes: false,
+            speaking: false,
+            enter: false,
+            exit: false,
+            prevSpeaking: false,
+            mouthSamples: [],
+            midCuesByFrame: {},
+            camera: null,
+            assetFingerprint: null,
+          });
+          const proresCache = path.join(CACHE_DIR, `${cacheKey}_prores.mov`);
+          const webmCache = path.join(CACHE_DIR, `${cacheKey}_webm.webm`);
+          const hit = !NO_CACHE && isValidCachedFile(proresCache) && isValidCachedFile(webmCache);
+          if (!hit) totalMisses++;
+          shotPlans[side].push({
+            sIdx, shot, slot: null, nFrames, cacheKey, proresCache, webmCache, hit,
+          });
+          prevChar = null;
+          prevSpeaking = false;
+          continue;
+        }
+
+        const ck = slot.character;
+        const isEnter = prevChar !== ck;
+        const isExit = nextChar !== ck;
+        const metaEntry = charMeta[ck] || {};
+        const semMap = metaEntry.semantic_motions || {};
+        const idleGroup = semMap.idle || "idle01";
+        const expName = resolveExpressionName(metaEntry, slot.emotion);
+        const motionGroup = semMap[slot.motion || "idle"] || idleGroup;
+        const allowClosedEyes = slot.emotion === "sigh";
+        const { samples: allMouth, synthetic } = sampleMouthAt30fps(shot, Boolean(slot.speaking), nFrames, isMock);
+
+        const midCuesByFrame = {};
+        for (const cue of slot.mid_cues || []) {
+          const cf = Math.max(1, Math.min(nFrames - 1, Math.round((cue.at_sec || 0) * CLIP_FPS)));
+          midCuesByFrame[cf] = {
+            expName: cue.emotion ? resolveExpressionName(metaEntry, cue.emotion) : null,
+            motionGroup: cue.motion ? (semMap[cue.motion] || cue.motion) : null,
+            emotion: cue.emotion || null,
+          };
+        }
+
+        const resolvedCam = resolveCameraSpec(shot.camera, shot.director);
+        const camForKey = { ...resolvedCam, activeSpeakerSide };
+        const cacheKey = computeShotCacheKey({
+          side,
+          character: ck,
+          nFrames,
+          expName,
+          emotion: slot.emotion,
+          motionGroup,
+          allowClosedEyes,
+          speaking: Boolean(slot.speaking),
+          enter: isEnter,
+          exit: isExit,
+          prevSpeaking,
+          mouthSamples: allMouth,
+          midCuesByFrame,
+          camera: camForKey,
+          assetFingerprint: charFingerprints[ck] || null,
+        });
+        const proresCache = path.join(CACHE_DIR, `${cacheKey}_prores.mov`);
+        const webmCache = path.join(CACHE_DIR, `${cacheKey}_webm.webm`);
+        const hit = !NO_CACHE && isValidCachedFile(proresCache) && isValidCachedFile(webmCache);
+        if (!hit) totalMisses++;
+        shotPlans[side].push({
+          sIdx, shot, slot, ck, nFrames, isEnter, isExit, prevSpeaking,
+          idleGroup, expName, motionGroup, allowClosedEyes,
+          allMouth, synthetic, midCuesByFrame, activeSpeakerSide,
+          cacheKey, proresCache, webmCache, hit,
+        });
+        prevChar = ck;
+        prevSpeaking = Boolean(slot.speaking);
+      }
+    }
+  }
+
+  const needBrowser = Boolean(QUICK_S01_OUT || QUICK_MOUTH_OUT || totalMisses > 0);
   let totalFramesRendered = 0;
+  let server = null;
+  let browser = null;
+
   try {
-    const page = await browser.newPage({ viewport: { width: CANVAS_W, height: CANVAS_H }, deviceScaleFactor: 1 });
-    await page.goto(`${baseUrl}/baker.html`, { waitUntil: "networkidle" });
-    const initInfo = await page.evaluate(() => window.__initBaker());
-    console.log(`[30fps-v28] Ready (UtSystem=${initInfo.hasUtSystem}, dt=${DT_MS.toFixed(3)}ms, beforeModelUpdate=ON)`);
+    let page = null;
+    if (needBrowser) {
+      const started = await startServer();
+      server = started.server;
+      const baseUrl = `http://127.0.0.1:${started.port}`;
+      const launchOpts = {
+        headless: true,
+        args: ["--enable-webgl", "--ignore-gpu-blocklist", "--use-gl=angle", "--use-angle=swiftshader"],
+      };
+      if (CHROME_EXE && fs.existsSync(CHROME_EXE)) {
+        launchOpts.executablePath = CHROME_EXE;
+      }
+      browser = await chromium.launch(launchOpts);
+      page = await browser.newPage({ viewport: { width: CANVAS_W, height: CANVAS_H }, deviceScaleFactor: 1 });
+      await page.goto(`${baseUrl}/baker.html`, { waitUntil: "networkidle" });
+      const initInfo = await page.evaluate(() => window.__initBaker());
+      console.log(`[30fps-v28] Ready (UtSystem=${initInfo.hasUtSystem}, dt=${DT_MS.toFixed(3)}ms, beforeModelUpdate=ON, misses=${totalMisses})`);
+    } else {
+      console.log(`[30fps-cache] 100% cache HIT — skipping Chromium launch!`);
+    }
 
     if (QUICK_MOUTH_OUT) {
       const firstChars = [...charKeys].slice(0, 3);
@@ -808,156 +1090,177 @@ async function main() {
       return;
     }
 
+    let cachedBlankPngBuf = null;
     for (const side of ["left", "right"]) {
       const ts = Date.now();
-      let sideFrames = 0;
-      let prevChar = null;
-      let prevSpeaking = false;
-      const blankDataUrl = await page.evaluate(() => window.__makeTransparentFrame());
-      const blankPngBuf = Buffer.from(blankDataUrl.slice(blankDataUrl.indexOf(",") + 1), "base64");
+      const plans = shotPlans[side];
+      const sideTotalFrames = plans.reduce((acc, p) => acc + p.nFrames, 0);
+      let hits = 0;
+      let misses = 0;
       const hairAgg = { frontMin: 999, frontMax: -999, sideMin: 999, sideMax: -999, backMin: 999, backMax: -999 };
-      for (let sIdx = 0; sIdx < manifest.shots.length; sIdx++) {
-        const shot = manifest.shots[sIdx];
-        const audioFrames = Math.max(1, Math.round(shot.duration_sec * CLIP_FPS));
-        const pauseFrames = Math.max(0, Math.round((shot.pause_after || 0) * CLIP_FPS));
-        const nFrames = Math.max(15, audioFrames + pauseFrames);
-        const slot = shot.stage?.[side];
-        const nextSlot = sIdx + 1 < manifest.shots.length ? manifest.shots[sIdx + 1].stage?.[side] : null;
-        const nextChar = nextSlot ? nextSlot.character : null;
-        if (!slot) {
-          for (let f = 0; f < nFrames; f++) {
-            await Promise.all(writers[side].map((entry) => entry.writer.writePng(blankPngBuf)));
-          }
-          sideFrames += nFrames;
-          totalFramesRendered += nFrames;
-          prevChar = null;
-          prevSpeaking = false;
-          console.log(`[30fps-v28] ${shot.shot_id}_${side} (empty) -> ${nFrames}f transparent`);
+      const proresClips = [];
+      const webmClips = [];
+
+      for (const plan of plans) {
+        const { shot, slot, nFrames, cacheKey, proresCache, webmCache, hit } = plan;
+        proresClips.push(proresCache);
+        webmClips.push(webmCache);
+
+        if (hit) {
+          hits++;
+          console.log(`[30fps-cache] HIT  ${shot.shot_id}_${side} key=${cacheKey} (${nFrames}f)`);
           continue;
         }
+        misses++;
 
-        const ck = slot.character;
-        const isEnter = prevChar !== ck;
-        const isExit = nextChar !== ck;
-        const transitionCfg = {
-          side,
-          nFrames,
-          enter: isEnter,
-          exit: isExit,
-          prevSpeaking,
-          speaking: Boolean(slot.speaking),
+        const tmpMov = path.join(CACHE_DIR, `${cacheKey}_prores.tmp.${process.pid}.mov`);
+        const tmpWebm = path.join(CACHE_DIR, `${cacheKey}_webm.tmp.${process.pid}.webm`);
+        const writers = {
+          [side]: [
+            { kind: "prores", writer: makeProresWriter(tmpMov) },
+            { kind: "webm", writer: makeWebmAlphaWriter(tmpWebm) },
+          ],
         };
-        const metaEntry = charMeta[ck] || {};
-        const semMap = metaEntry.semantic_motions || {};
-        const idleGroup = semMap.idle || "idle01";
-        const ensureRes = await page.evaluate(
-          ({ c, u, idle, guard }) => window.__ensureCharacter(c, u, idle, guard),
-          { c: ck, u: `/models/${ck}/model.json`, idle: idleGroup, guard: metaEntry.neutral_mouth_guard || null }
-        );
 
-        const expName = resolveExpressionName(metaEntry, slot.emotion);
-        const motionGroup = semMap[slot.motion || "idle"] || idleGroup;
-        const allowClosedEyes = slot.emotion === "sigh";
-        const { samples: allMouth, synthetic } = sampleMouthAt30fps(shot, Boolean(slot.speaking), nFrames, isMock);
+        try {
+          if (!slot) {
+            if (!cachedBlankPngBuf) {
+              const blankDataUrl = await page.evaluate(() => window.__makeTransparentFrame());
+              cachedBlankPngBuf = Buffer.from(blankDataUrl.slice(blankDataUrl.indexOf(",") + 1), "base64");
+            }
+            for (let f = 0; f < nFrames; f++) {
+              await Promise.all(writers[side].map((entry) => entry.writer.writePng(cachedBlankPngBuf)));
+            }
+            await Promise.all(writers[side].map((entry) => entry.writer.close()));
+            if (!isValidCachedFile(tmpMov) || !isValidCachedFile(tmpWebm)) {
+              throw new Error(`Empty temp empty-slot cache file for ${shot.shot_id}_${side}`);
+            }
+            fs.renameSync(tmpMov, proresCache);
+            fs.renameSync(tmpWebm, webmCache);
+            totalFramesRendered += nFrames;
+            console.log(`[30fps-v28] MISS ${shot.shot_id}_${side} (empty) key=${cacheKey} -> ${nFrames}f transparent`);
+            continue;
+          }
 
-        const midCuesByFrame = {};
-        for (const cue of slot.mid_cues || []) {
-          const cf = Math.max(1, Math.min(nFrames - 1, Math.round((cue.at_sec || 0) * CLIP_FPS)));
-          midCuesByFrame[cf] = {
-            expName: cue.emotion ? resolveExpressionName(metaEntry, cue.emotion) : null,
-            motionGroup: cue.motion ? (semMap[cue.motion] || cue.motion) : null,
+          const { ck, isEnter, isExit, prevSpeaking, idleGroup, expName, motionGroup, allowClosedEyes, allMouth, synthetic, midCuesByFrame, activeSpeakerSide } = plan;
+          const transitionCfg = {
+            side,
+            nFrames,
+            enter: isEnter,
+            exit: isExit,
+            prevSpeaking,
+            speaking: Boolean(slot.speaking),
           };
-        }
-
-        await page.evaluate((a) => window.__startShotMotion(a), {
-          charKey: ck, expName, motionGroup, allowClosedEyes, warmupFrames: ensureRes.prewarmed ? 28 : 12, emotion: slot.emotion,
-        });
-
-        let totalIdleRestarts = 0;
-        let totalCueHits = 0;
-        let shotMouthAll = [];
-        const activeSpeakerSide = shot.stage?.left?.speaking
-          ? "left"
-          : shot.stage?.right?.speaking
-          ? "right"
-          : "center";
-        const sideCenter = CHAR_CENTER_LAYOUT[side] || CHAR_CENTER_LAYOUT.left;
-        const pivotX = STAGE_W * 0.5 - (sideCenter.centerX - CANVAS_W * 0.5);
-        const pivotY = STAGE_SPLIT_Y * 0.5 - (sideCenter.centerY - CANVAS_H * 0.5);
-        const BATCH = 25;
-        for (let idx = 0; idx < nFrames; idx += BATCH) {
-          const slice = allMouth.slice(idx, idx + BATCH);
-          const camSlice = [];
-          for (let j = 0; j < slice.length; j++) {
-            const cam = evaluateCameraFrame(
-              shot.camera,
-              idx + j,
-              nFrames,
-              STAGE_W,
-              STAGE_SPLIT_Y,
-              activeSpeakerSide,
-              shot.director
-            );
-            camSlice.push({ ...cam, pivotX, pivotY });
-          }
-          const wantRawFrames = writers[side].some((entry) => entry.kind === "webm");
-          const res = await page.evaluate(
-            (a) => window.__renderBatch(a),
-            { charKey: ck, allowClosedEyes, mouthSamples: slice, startIdx: idx, midCuesByFrame, emotion: slot.emotion, transitionCfg, cameraSamples: camSlice, wantRawFrames }
+          const metaEntry = charMeta[ck] || {};
+          const ensureRes = await page.evaluate(
+            ({ c, u, idle, guard }) => window.__ensureCharacter(c, u, idle, guard),
+            { c: ck, u: `/models/${ck}/model.json`, idle: idleGroup, guard: metaEntry.neutral_mouth_guard || null }
           );
-          totalIdleRestarts += res.idleRestarts;
-          totalCueHits += res.cueHits;
-          shotMouthAll = shotMouthAll.concat(res.mouthReadback || []);
-          hairAgg.frontMin = Math.min(hairAgg.frontMin, res.hairStats.frontMin);
-          hairAgg.frontMax = Math.max(hairAgg.frontMax, res.hairStats.frontMax);
-          hairAgg.sideMin = Math.min(hairAgg.sideMin, res.hairStats.sideMin);
-          hairAgg.sideMax = Math.max(hairAgg.sideMax, res.hairStats.sideMax);
-          hairAgg.backMin = Math.min(hairAgg.backMin, res.hairStats.backMin);
-          hairAgg.backMax = Math.max(hairAgg.backMax, res.hairStats.backMax);
 
-          for (let k = 0; k < res.frames.length; k++) {
-            const url = res.frames[k];
-            const camBuf = Buffer.from(url.slice(url.indexOf(",") + 1), "base64");
-            const rawUrl = res.rawFrames ? res.rawFrames[k] : null;
-            const rawBuf = rawUrl ? Buffer.from(rawUrl.slice(rawUrl.indexOf(",") + 1), "base64") : camBuf;
-            await Promise.all(
-              writers[side].map((entry) => entry.writer.writePng(entry.kind === "webm" ? rawBuf : camBuf))
+          await page.evaluate((a) => window.__startShotMotion(a), {
+            charKey: ck, expName, motionGroup, allowClosedEyes, warmupFrames: ensureRes.prewarmed ? 28 : 12, emotion: slot.emotion,
+          });
+
+          let totalIdleRestarts = 0;
+          let totalCueHits = 0;
+          let shotMouthAll = [];
+          const sideCenter = CHAR_CENTER_LAYOUT[side] || CHAR_CENTER_LAYOUT.left;
+          const pivotX = STAGE_W * 0.5 - (sideCenter.centerX - CANVAS_W * 0.5);
+          const pivotY = STAGE_SPLIT_Y * 0.5 - (sideCenter.centerY - CANVAS_H * 0.5);
+          const BATCH = 25;
+          for (let idx = 0; idx < nFrames; idx += BATCH) {
+            const slice = allMouth.slice(idx, idx + BATCH);
+            const camSlice = [];
+            for (let j = 0; j < slice.length; j++) {
+              const cam = evaluateCameraFrame(
+                shot.camera,
+                idx + j,
+                nFrames,
+                STAGE_W,
+                STAGE_SPLIT_Y,
+                activeSpeakerSide,
+                shot.director
+              );
+              camSlice.push({ ...cam, pivotX, pivotY });
+            }
+            const wantRawFrames = writers[side].some((entry) => entry.kind === "webm");
+            const res = await page.evaluate(
+              (a) => window.__renderBatch(a),
+              { charKey: ck, allowClosedEyes, mouthSamples: slice, startIdx: idx, midCuesByFrame, emotion: slot.emotion, transitionCfg, cameraSamples: camSlice, wantRawFrames }
             );
+            totalIdleRestarts += res.idleRestarts;
+            totalCueHits += res.cueHits;
+            shotMouthAll = shotMouthAll.concat(res.mouthReadback || []);
+            hairAgg.frontMin = Math.min(hairAgg.frontMin, res.hairStats.frontMin);
+            hairAgg.frontMax = Math.max(hairAgg.frontMax, res.hairStats.frontMax);
+            hairAgg.sideMin = Math.min(hairAgg.sideMin, res.hairStats.sideMin);
+            hairAgg.sideMax = Math.max(hairAgg.sideMax, res.hairStats.sideMax);
+            hairAgg.backMin = Math.min(hairAgg.backMin, res.hairStats.backMin);
+            hairAgg.backMax = Math.max(hairAgg.backMax, res.hairStats.backMax);
+
+            for (let k = 0; k < res.frames.length; k++) {
+              const url = res.frames[k];
+              const camBuf = Buffer.from(url.slice(url.indexOf(",") + 1), "base64");
+              const rawUrl = res.rawFrames ? res.rawFrames[k] : null;
+              const rawBuf = rawUrl ? Buffer.from(rawUrl.slice(rawUrl.indexOf(",") + 1), "base64") : camBuf;
+              await Promise.all(
+                writers[side].map((entry) => entry.writer.writePng(entry.kind === "webm" ? rawBuf : camBuf))
+              );
+            }
           }
+          const mValid = shotMouthAll.filter((v) => v >= 0);
+          const mMean = mValid.length ? mValid.reduce((a, b) => a + b, 0) / mValid.length : 0;
+          const mMax = mValid.length ? Math.max(...mValid) : 0;
+          if (slot.speaking && mMax < 0.45) {
+            throw new Error(`MOUTH ASSERT FAIL: ${shot.shot_id}_${side} (${ck}) speaking mMax=${mMax.toFixed(3)} < 0.45`);
+          }
+          if (!slot.speaking && mMax > 0.05) {
+            throw new Error(`MOUTH ASSERT FAIL: ${shot.shot_id}_${side} (${ck}) silent mMax=${mMax.toFixed(3)} > 0.05`);
+          }
+
+          await Promise.all(writers[side].map((entry) => entry.writer.close()));
+          if (!isValidCachedFile(tmpMov) || !isValidCachedFile(tmpWebm)) {
+            throw new Error(`Empty temp cache file for ${shot.shot_id}_${side}`);
+          }
+          fs.renameSync(tmpMov, proresCache);
+          fs.renameSync(tmpWebm, webmCache);
+          totalFramesRendered += nFrames;
+          console.log(
+            `[30fps-v28] MISS ${shot.shot_id}_${side} (${ck}, key=${cacheKey}, spk=${Boolean(slot.speaking)}, mMean=${mMean.toFixed(3)}, mMax=${mMax.toFixed(3)}, cues=${totalCueHits}, idle=${totalIdleRestarts}, lip=${synthetic ? "rhythm" : "rms"}) -> ${nFrames}f`
+          );
+        } catch (err) {
+          try { fs.rmSync(tmpMov, { force: true }); } catch (_e) {}
+          try { fs.rmSync(tmpWebm, { force: true }); } catch (_e) {}
+          throw err;
         }
-        const mValid = shotMouthAll.filter((v) => v >= 0);
-        const mMean = mValid.length ? mValid.reduce((a, b) => a + b, 0) / mValid.length : 0;
-        const mMax = mValid.length ? Math.max(...mValid) : 0;
-        if (slot.speaking && mMax < 0.45) {
-          throw new Error(`MOUTH ASSERT FAIL: ${shot.shot_id}_${side} (${ck}) speaking mMax=${mMax.toFixed(3)} < 0.45`);
-        }
-        if (!slot.speaking && mMax > 0.05) {
-          throw new Error(`MOUTH ASSERT FAIL: ${shot.shot_id}_${side} (${ck}) silent mMax=${mMax.toFixed(3)} > 0.05`);
-        }
-        sideFrames += nFrames;
-        totalFramesRendered += nFrames;
-        prevChar = ck;
-        prevSpeaking = Boolean(slot.speaking);
-        console.log(
-          `[30fps-v28] ${shot.shot_id}_${side} (${ck}, spk=${Boolean(slot.speaking)}, mMean=${mMean.toFixed(3)}, mMax=${mMax.toFixed(3)}, cues=${totalCueHits}, idle=${totalIdleRestarts}, lip=${synthetic ? "rhythm" : "rms"}) -> ${nFrames}f`
-        );
       }
-      await Promise.all(writers[side].map((entry) => entry.writer.close()));
-      const movMb = (fs.statSync(side === "left" ? leftMov : rightMov).size / 1024 / 1024).toFixed(2);
-      const webmMb = (fs.statSync(side === "left" ? leftWebm : rightWebm).size / 1024 / 1024).toFixed(2);
+
+      const outMov = side === "left" ? leftMov : rightMov;
+      const outWebm = side === "left" ? leftWebm : rightWebm;
+      const pConcat = concatClips(proresClips, outMov, sideTotalFrames, "prores");
+      const wConcat = concatClips(webmClips, outWebm, sideTotalFrames, "webm");
+      const concatMs = pConcat.ms + wConcat.ms;
       console.log(
-        `[30fps-v26] ${side} DONE: ${sideFrames}f in ${((Date.now() - ts) / 1000).toFixed(1)}s | MOV=${movMb}MB | WebM=${webmMb}MB | hairF=[${hairAgg.frontMin.toFixed(3)},${hairAgg.frontMax.toFixed(3)}] hairS=[${hairAgg.sideMin.toFixed(3)},${hairAgg.sideMax.toFixed(3)}] hairB=[${hairAgg.backMin.toFixed(3)},${hairAgg.backMax.toFixed(3)}]`
+        `[30fps-cache] side=${side} hits=${hits}/${plans.length} misses=${misses}/${plans.length} concat_ms=${concatMs} (prores=${pConcat.method}:${pConcat.frames}f, webm=${wConcat.method}:${wConcat.frames}f)`
+      );
+      const movMb = (fs.statSync(outMov).size / 1024 / 1024).toFixed(2);
+      const webmMb = (fs.statSync(outWebm).size / 1024 / 1024).toFixed(2);
+      console.log(
+        `[30fps-v26] ${side} DONE: ${sideTotalFrames}f in ${((Date.now() - ts) / 1000).toFixed(1)}s | MOV=${movMb}MB | WebM=${webmMb}MB | hairF=[${hairAgg.frontMin.toFixed(3)},${hairAgg.frontMax.toFixed(3)}] hairS=[${hairAgg.sideMin.toFixed(3)},${hairAgg.sideMax.toFixed(3)}] hairB=[${hairAgg.backMin.toFixed(3)},${hairAgg.backMax.toFixed(3)}]`
       );
     }
   } finally {
-    await browser.close();
-    server.close();
+    if (browser) await browser.close();
+    if (server) server.close();
   }
 
-  console.log(`[30fps-v26] ALL DONE: ${totalFramesRendered} frames in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+  console.log(`[30fps-v26] ALL DONE: rendered=${totalFramesRendered} frames in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}
