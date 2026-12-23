@@ -272,14 +272,14 @@ def _format_tts_error(provider: str, exc: Exception) -> dict[str, str]:
     if provider == "gpt_sovits":
         hint = "请确认本地 GPT-SoVITS（127.0.0.1:9880）已启动，或切换至 edge_tts 在线语音。"
     else:
-        hint = "请执行 `pip install edge-tts` 并检查网络连接后重试。"
+        hint = "请执行 pip install edge-tts 并检查网络连接后重试。"
     return {"detail": f"{reason}\n建议：{hint}", "reason": reason, "hint": hint}
 
 
 def _unsupported_provider_response(provider: str) -> JSONResponse:
     if provider == "mock":
         reason = "已移除白噪音/正弦波 mock 假配音引擎，严禁输出假音频占位。"
-        hint = "请选择 gpt_sovits（本地角色克隆 AI）或 edge_tts（免费在线通用语音，需先执行 `pip install edge-tts`）。"
+        hint = "请选择 gpt_sovits（本地角色克隆 AI）或 edge_tts（免费在线通用语音，需先执行 pip install edge-tts）。"
     else:
         reason = f"不支持的配音引擎：{provider}"
         hint = "可用引擎：gpt_sovits（本地角色克隆 AI）、edge_tts（免费在线通用语音）。"

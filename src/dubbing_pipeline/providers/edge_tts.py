@@ -68,7 +68,7 @@ class EdgeTTSProvider(TTSProvider):
             raise EdgeTTSError(
                 "未安装 edge-tts，无法使用 Edge TTS 在线语音",
                 reason="当前 Python 环境缺少可选依赖包 edge-tts。",
-                hint="请执行 `pip install edge-tts`（或 `pip install -e \".[edge]\"`）后重试；或切换到本地 GPT-SoVITS。",
+                hint="请执行 pip install edge-tts（或 pip install -e \".[edge]\"）后重试；或切换到本地 GPT-SoVITS。",
                 code="edge_tts_missing",
             ) from exc
 
@@ -77,7 +77,7 @@ class EdgeTTSProvider(TTSProvider):
             raise EdgeTTSError(
                 "未检测到 FFmpeg，无法将 Edge TTS 音频转为管线所需的 .wav",
                 reason="系统 PATH 中找不到 ffmpeg 可执行文件。",
-                hint="请先安装 FFmpeg 并加入系统 PATH（Windows 可用 `winget install Gyan.FFmpeg`），或切换到本地 GPT-SoVITS。",
+                hint="请先安装 FFmpeg 并加入系统 PATH（Windows 可用 winget install Gyan.FFmpeg），或切换到本地 GPT-SoVITS。",
                 code="ffmpeg_missing",
             )
 

@@ -58,6 +58,7 @@ def test_edge_tts_missing_dependency_returns_actionable_error(tmp_path: Path, mo
     with pytest.raises(EdgeTTSError) as exc_info:
         asyncio.run(prov.synthesize(req))
     assert "pip install edge-tts" in exc_info.value.hint
+    assert "`" not in exc_info.value.hint
 
     pack = _copy_demo_pack(tmp_path)
     app = create_app(pack_dir=pack, base_dir=tmp_path)
@@ -69,6 +70,7 @@ def test_edge_tts_missing_dependency_returns_actionable_error(tmp_path: Path, mo
     assert resp.status_code in (502, 503)
     body = resp.json()
     assert "pip install edge-tts" in body["hint"]
+    assert "`" not in body["hint"]
     assert list((tmp_path / "output" / "web_preview").rglob("*.wav")) == []
 
 
