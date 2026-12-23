@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import socket
+import stat
 import sys
 import tempfile
 import time
@@ -161,6 +162,7 @@ class UploadAssetRequest(BaseModel):
     content_base64: str
     category: str = Field(default="image")
     shot_id: str | None = None
+    prop_id: str | None = None
     target_path: str | None = None
     script_name: str | None = None
     bind_to_script: bool = Field(default=True)
@@ -170,7 +172,87 @@ class BindAssetRequest(BaseModel):
     asset_path: str
     category: str
     shot_id: str | None = None
+    prop_id: str | None = None
     script_name: str | None = None
+
+
+def _is_dir_link(path: Path) -> bool:
+    try:
+        if os.path.islink(path):
+            return path.is_dir()
+        is_junc = getattr(os.path, "isjunction", None)
+        if is_junc is not None and is_junc(path):
+            return path.is_dir()
+        if os.name == "nt":
+            st = os.lstat(path)
+            reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400)
+            return bool(getattr(st, "st_file_attributes", 0) & reparse_flag) and path.is_dir()
+    except OSError:
+        return False
+    return False
+
+
+def _is_path_within(child: Path, parent: Path) -> bool:
+    c = Path(os.path.normcase(os.path.abspath(str(child))))
+    p = Path(os.path.normcase(os.path.abspath(str(parent))))
+    return c == p or p in c.parents
+
+
+def _normalize_stage_asset_rel(rel_path: str | None, *, allow_assets_only: bool = True) -> str | None:
+    if not rel_path or not isinstance(rel_path, str):
+        return None
+    if "\x00" in rel_path:
+        return None
+    raw = rel_path.strip().replace("\\", "/")
+    if not raw:
+        return None
+    # Reject absolute POSIX paths, UNC paths, and Windows drive-letter paths (e.g. C:/...)
+    if raw.startswith("/") or re.match(r"^[A-Za-z]:", raw):
+        return None
+    parts = [seg for seg in raw.split("/") if seg not in ("", ".")]
+    if not parts:
+        return None
+    if any(seg == ".." or ":" in seg or "\x00" in seg for seg in parts):
+        return None
+    if allow_assets_only and parts[0] != "assets":
+        return None
+    return "/".join(parts)
+
+
+def _resolve_stage_asset_path(
+    stage_public_dir: Path, rel_path: str | None, *, allow_assets_only: bool = True
+) -> Path | None:
+    """Resolve a stage asset path while permitting legitimate directory junctions/symlinks
+    mounted directly under ``stage-renderer/public/assets/`` and blocking traversal escapes.
+    """
+    clean = _normalize_stage_asset_rel(rel_path, allow_assets_only=allow_assets_only)
+    if clean is None:
+        return None
+    parts = clean.split("/")
+    public_logical = Path(os.path.abspath(str(stage_public_dir)))
+    public_real = public_logical.resolve()
+    allowed_real = public_real
+    cur_logical = public_logical
+    inside_mounted_link = False
+    for idx, seg in enumerate(parts):
+        next_logical = cur_logical / seg
+        if idx < len(parts) - 1 and parts[0] == "assets" and _is_dir_link(next_logical):
+            # Only trust directory links that themselves reside inside public_real.
+            # Nested links inside an already-mounted external directory cannot widen allowed_real.
+            if not inside_mounted_link:
+                try:
+                    allowed_real = next_logical.resolve()
+                    inside_mounted_link = True
+                except OSError:
+                    return None
+        cur_logical = next_logical
+    try:
+        real_target = cur_logical.resolve()
+    except OSError:
+        return None
+    if real_target == allowed_real or not _is_path_within(real_target, allowed_real):
+        return None
+    return real_target
 
 
 def _load_voice_refs_safe(refs_path: Path) -> dict[str, Any]:
@@ -1165,22 +1247,30 @@ def create_app(
             if isinstance(s, dict) and s.get("shot_id")
         }
 
-        def _check_rel(category: str, label: str, rel_path: str | None, shot_id: str | None = None, required: bool = True) -> dict[str, Any] | None:
+        def _check_rel(
+            category: str,
+            label: str,
+            rel_path: str | None,
+            shot_id: str | None = None,
+            required: bool = True,
+            prop_id: str | None = None,
+        ) -> dict[str, Any] | None:
             if not rel_path or not isinstance(rel_path, str):
                 return None
             clean = rel_path.strip().replace("\\", "/")
             if not clean:
                 return None
-            full = (stage_public_dir / clean).resolve()
+            resolved = _resolve_stage_asset_path(stage_public_dir, clean, allow_assets_only=True)
             exists = False
             size_bytes = 0
-            try:
-                if stage_public_dir.resolve() in full.parents and full.is_file():
-                    exists = True
-                    size_bytes = full.stat().st_size
-            except Exception:
-                exists = False
-            return {
+            if resolved is not None:
+                try:
+                    if resolved.is_file():
+                        exists = True
+                        size_bytes = resolved.stat().st_size
+                except OSError:
+                    exists = False
+            item: dict[str, Any] = {
                 "category": category,
                 "label": label,
                 "shot_id": shot_id,
@@ -1190,6 +1280,9 @@ def create_app(
                 "status": "ok" if exists else "missing",
                 "size_bytes": size_bytes,
             }
+            if prop_id is not None:
+                item["prop_id"] = prop_id
+            return item
 
         assets: list[dict[str, Any]] = []
         bgm_rel = manifest_data.get("bgm") if "bgm" in manifest_data else getattr(doc, "bgm", None)
@@ -1275,6 +1368,7 @@ def create_app(
                     p_img,
                     shot_id=s.shot_id,
                     required=True,
+                    prop_id=str(prop.id),
                 )
                 if pe:
                     assets.append(pe)
@@ -1451,15 +1545,17 @@ def create_app(
     _MAX_UPLOAD_BYTES = 30 * 1024 * 1024
 
     def _safe_asset_rel(rel_path: str) -> str:
-        clean = str(rel_path or "").strip().replace("\\", "/").lstrip("/")
-        if not clean or ".." in clean.split("/") or clean.startswith("/"):
-            raise HTTPException(status_code=400, detail="Invalid asset relative path")
-        if not clean.startswith("assets/"):
-            raise HTTPException(status_code=400, detail="Asset path must stay under assets/")
+        clean = _normalize_stage_asset_rel(rel_path, allow_assets_only=True)
+        if clean is None:
+            raise HTTPException(status_code=400, detail="Invalid asset relative path (must stay under assets/)")
         return clean
 
     def _bind_asset_to_script(
-        target_script: Path, category: str, shot_id: str | None, rel_path: str
+        target_script: Path,
+        category: str,
+        shot_id: str | None,
+        rel_path: str,
+        prop_id: str | None = None,
     ) -> dict[str, Any]:
         raw = yaml.safe_load(target_script.read_text(encoding="utf-8"))
         if not isinstance(raw, dict):
@@ -1480,6 +1576,24 @@ def create_app(
                     break
             if not matched:
                 raise HTTPException(status_code=404, detail=f"Shot not found: {shot_id}")
+        elif category in {"prop", "chibi"}:
+            if not shot_id or not prop_id:
+                raise HTTPException(status_code=400, detail="shot_id and prop_id are required for prop asset binding")
+            matched_shot = None
+            for item in raw.get("shots") or []:
+                if isinstance(item, dict) and str(item.get("shot_id")) == shot_id:
+                    matched_shot = item
+                    break
+            if matched_shot is None:
+                raise HTTPException(status_code=404, detail=f"Shot not found: {shot_id}")
+            matched_prop = False
+            for prop_item in matched_shot.get("props") or []:
+                if isinstance(prop_item, dict) and str(prop_item.get("id")) == prop_id:
+                    prop_item["image"] = rel_path
+                    matched_prop = True
+                    break
+            if not matched_prop:
+                raise HTTPException(status_code=404, detail=f"Prop not found in shot {shot_id}: {prop_id}")
         else:
             raise HTTPException(status_code=400, detail=f"Unsupported asset category: {category}")
         validated = ScriptDocument.model_validate(raw)
@@ -1491,33 +1605,63 @@ def create_app(
     @app.get("/api/assets/{project_id}/library")
     async def list_stage_asset_library(project_id: str) -> dict[str, Any]:
         _validate_safe_segment(project_id, "project_id")
-        assets_dir = (repo_root / "stage-renderer" / "public" / "assets").resolve()
-        public_root = (repo_root / "stage-renderer" / "public").resolve()
+        public_logical = Path(os.path.abspath(str(repo_root / "stage-renderer" / "public")))
+        assets_logical = public_logical / "assets"
         files: list[dict[str, Any]] = []
-        if assets_dir.is_dir():
-            for p in sorted(assets_dir.rglob("*")):
-                if not p.is_file() or p.suffix.lower() not in _ALLOWED_STAGE_ASSET_EXTS:
+        seen_rel: set[str] = set()
+        if assets_logical.is_dir():
+            visited_real_dirs: set[str] = set()
+            for dirpath, dirnames, filenames in os.walk(assets_logical, topdown=True, followlinks=True):
+                try:
+                    real_dir = os.path.normcase(os.path.realpath(dirpath))
+                except OSError:
+                    dirnames[:] = []
                     continue
-                if public_root not in p.resolve().parents:
+                if real_dir in visited_real_dirs:
+                    dirnames[:] = []
                     continue
-                rel = p.resolve().relative_to(public_root).as_posix()
-                files.append(
-                    {
-                        "path": rel,
-                        "name": p.name,
-                        "ext": p.suffix.lower(),
-                        "size_bytes": p.stat().st_size,
-                    }
-                )
+                visited_real_dirs.add(real_dir)
+                dirnames.sort()
+                dir_p = Path(dirpath)
+                for fname in sorted(filenames):
+                    ext = Path(fname).suffix.lower()
+                    if ext not in _ALLOWED_STAGE_ASSET_EXTS:
+                        continue
+                    logical_p = dir_p / fname
+                    try:
+                        rel = logical_p.relative_to(public_logical).as_posix()
+                    except ValueError:
+                        continue
+                    if rel in seen_rel:
+                        continue
+                    resolved = _resolve_stage_asset_path(public_logical, rel, allow_assets_only=True)
+                    if resolved is None:
+                        continue
+                    try:
+                        if not resolved.is_file():
+                            continue
+                        size_b = resolved.stat().st_size
+                    except OSError:
+                        continue
+                    seen_rel.add(rel)
+                    files.append(
+                        {
+                            "path": rel,
+                            "name": fname,
+                            "ext": ext,
+                            "size_bytes": size_b,
+                        }
+                    )
+            files.sort(key=lambda x: x["path"])
         return {"project_id": project_id, "files": files, "total": len(files)}
 
     @app.get("/api/assets/{project_id}/file/{file_path:path}")
     async def get_stage_asset_file(project_id: str, file_path: str) -> FileResponse:
         _validate_safe_segment(project_id, "project_id")
         clean = _safe_asset_rel(file_path)
-        public_root = (repo_root / "stage-renderer" / "public").resolve()
-        target = (public_root / clean).resolve()
-        if public_root not in target.parents or not target.is_file():
+        public_logical = Path(os.path.abspath(str(repo_root / "stage-renderer" / "public")))
+        target = _resolve_stage_asset_path(public_logical, clean, allow_assets_only=True)
+        if target is None or not target.is_file():
             raise HTTPException(status_code=404, detail="Stage asset not found")
         if target.suffix.lower() not in _ALLOWED_STAGE_ASSET_EXTS:
             raise HTTPException(status_code=403, detail="Disallowed asset file extension")
@@ -1542,7 +1686,7 @@ def create_app(
         if len(data) > _MAX_UPLOAD_BYTES:
             raise HTTPException(status_code=413, detail="Uploaded file exceeds 30 MB limit")
 
-        public_root = (repo_root / "stage-renderer" / "public").resolve()
+        public_logical = Path(os.path.abspath(str(repo_root / "stage-renderer" / "public")))
         if req.target_path:
             rel_path = _safe_asset_rel(req.target_path)
         else:
@@ -1559,8 +1703,8 @@ def create_app(
             }
             subdir = subdir_map.get(req.category, "assets/uploads")
             rel_path = f"{subdir}/{clean_name}"
-        dest = (public_root / rel_path).resolve()
-        if public_root not in dest.parents:
+        dest = _resolve_stage_asset_path(public_logical, rel_path, allow_assets_only=True)
+        if dest is None:
             raise HTTPException(status_code=400, detail="Target path escapes public directory")
         if dest.suffix.lower() not in _ALLOWED_STAGE_ASSET_EXTS:
             raise HTTPException(status_code=400, detail=f"Target extension not allowed: {dest.suffix}")
@@ -1570,9 +1714,12 @@ def create_app(
         os.replace(tmp_dest, dest)
 
         script_updated = False
-        if req.bind_to_script and req.category in {"bgm", "bg", "image", "video"}:
+        if req.bind_to_script and (
+            req.category in {"bgm", "bg", "image", "video"}
+            or (req.category in {"prop", "chibi"} and req.shot_id and req.prop_id)
+        ):
             target_script = _resolve_script_path(pack_root, default_script_path, req.script_name)
-            _bind_asset_to_script(target_script, req.category, req.shot_id, rel_path)
+            _bind_asset_to_script(target_script, req.category, req.shot_id, rel_path, prop_id=req.prop_id)
             script_updated = True
         return {
             "uploaded": True,
@@ -1585,13 +1732,22 @@ def create_app(
     async def bind_stage_asset(project_id: str, req: BindAssetRequest) -> dict[str, Any]:
         _validate_safe_segment(project_id, "project_id")
         rel_path = _safe_asset_rel(req.asset_path)
-        public_root = (repo_root / "stage-renderer" / "public").resolve()
-        target = (public_root / rel_path).resolve()
-        if public_root not in target.parents or not target.is_file():
+        public_logical = Path(os.path.abspath(str(repo_root / "stage-renderer" / "public")))
+        target = _resolve_stage_asset_path(public_logical, rel_path, allow_assets_only=True)
+        if target is None or not target.is_file():
             raise HTTPException(status_code=404, detail=f"Asset file not found: {rel_path}")
         target_script = _resolve_script_path(pack_root, default_script_path, req.script_name)
-        updated_script = _bind_asset_to_script(target_script, req.category, req.shot_id, rel_path)
-        return {"bound": True, "path": rel_path, "category": req.category, "shot_id": req.shot_id, "script": updated_script}
+        updated_script = _bind_asset_to_script(
+            target_script, req.category, req.shot_id, rel_path, prop_id=req.prop_id
+        )
+        return {
+            "bound": True,
+            "path": rel_path,
+            "category": req.category,
+            "shot_id": req.shot_id,
+            "prop_id": req.prop_id,
+            "script": updated_script,
+        }
 
     @app.get("/api/audio/{project_id}/{filename}")
     async def get_audio(project_id: str, filename: str) -> FileResponse:

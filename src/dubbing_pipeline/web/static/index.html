@@ -2844,9 +2844,34 @@
         if (!items.length) {
           reqBody.innerHTML = `<tr><td colspan="5" class="meta-note">当前剧本未配置必须素材路径</td></tr>`;
         } else {
-          const libOptions = (state.assetLibrary || [])
-            .map((lf) => `<option value="${escapeHtml(lf.path)}">${escapeHtml(lf.path)}</option>`)
-            .join("");
+          const allLib = Array.isArray(state.assetLibrary) ? state.assetLibrary : [];
+          const libOptionsCache = {};
+          const libOptionsFor = (cat) => {
+            const imgExts = new Set([".png", ".jpg", ".jpeg", ".webp"]);
+            const audExts = new Set([".wav", ".mp3"]);
+            const vidExts = new Set([".webm", ".mp4"]);
+            const bucket = ["bg", "image", "prop", "chibi"].includes(cat)
+              ? "img"
+              : (cat === "bgm" || cat === "sfx")
+                ? "aud"
+                : cat === "video"
+                  ? "vid"
+                  : "all";
+            if (Object.prototype.hasOwnProperty.call(libOptionsCache, bucket)) {
+              return libOptionsCache[bucket];
+            }
+            const filtered = allLib.filter((lf) => {
+              const ext = String(lf.ext || "").toLowerCase();
+              if (bucket === "img") return imgExts.has(ext);
+              if (bucket === "aud") return audExts.has(ext);
+              if (bucket === "vid") return vidExts.has(ext);
+              return true;
+            });
+            libOptionsCache[bucket] = filtered
+              .map((lf) => `<option value="${escapeHtml(lf.path)}">${escapeHtml(lf.path)}</option>`)
+              .join("");
+            return libOptionsCache[bucket];
+          };
           reqBody.innerHTML = items
             .map((a, i) => {
               const isReq = a.required !== false;
@@ -2857,6 +2882,7 @@
                   : `<span class="badge neutral">可选</span>`;
               const cat = escapeHtml(a.category || "image");
               const sid = escapeHtml(a.shot_id || "");
+              const pid = escapeHtml(a.prop_id || "");
               const tpath = escapeHtml(a.path || "");
               const rowCls = !a.exists && isReq ? "asset-row-missing" : "";
               const noteText = a.exists
@@ -2864,6 +2890,10 @@
                 : isReq
                   ? "缺失（未做占位替换）"
                   : "当前模式非必需（未做占位替换）";
+              const canBind =
+                ["bgm", "bg", "image", "video"].includes(a.category) ||
+                (["prop", "chibi"].includes(a.category) && Boolean(a.shot_id && a.prop_id));
+              const libOptions = canBind ? libOptionsFor(a.category) : "";
               return `
                 <tr class="${rowCls}">
                   <td>${escapeHtml(a.label || "-")}</td>
@@ -2872,10 +2902,10 @@
                   <td class="meta-note">${noteText}</td>
                   <td>
                     <div class="asset-actions-cell">
-                      <label class="btn-ghost btn-sm asset-upload-btn">上传<input type="file" hidden data-upload-idx="${i}" data-upload-cat="${cat}" data-upload-shot="${sid}" data-upload-path="${tpath}" /></label>
+                      <label class="btn-ghost btn-sm asset-upload-btn">上传<input type="file" hidden data-upload-idx="${i}" data-upload-cat="${cat}" data-upload-shot="${sid}" data-upload-prop="${pid}" data-upload-path="${tpath}" /></label>
                       ${
-                        ["bgm", "bg", "image", "video"].includes(a.category)
-                          ? `<select class="asset-bind-select" data-bind-cat="${cat}" data-bind-shot="${sid}" ${libOptions ? "" : "disabled"}>
+                        canBind
+                          ? `<select class="asset-bind-select" data-bind-cat="${cat}" data-bind-shot="${sid}" data-bind-prop="${pid}" ${libOptions ? "" : "disabled"}>
                                <option value="">${libOptions ? "选已有素材…" : "库内暂无文件"}</option>
                                ${libOptions}
                              </select>`
@@ -2902,6 +2932,7 @@
                       content_base64: String(reader.result || ""),
                       category: inp.dataset.uploadCat,
                       shot_id: inp.dataset.uploadShot || null,
+                      prop_id: inp.dataset.uploadProp || null,
                       target_path: inp.dataset.uploadPath || null,
                       script_name: state.scriptName,
                       bind_to_script: true,
@@ -2934,6 +2965,7 @@
                     asset_path: chosen,
                     category: sel.dataset.bindCat,
                     shot_id: sel.dataset.bindShot || null,
+                    prop_id: sel.dataset.bindProp || null,
                     script_name: state.scriptName,
                   }),
                 });

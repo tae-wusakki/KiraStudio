@@ -477,3 +477,232 @@ def test_render_manifest_checks_missing_assets_before_writing_job_manifest(tmp_p
     assert "optional_missing_in_stage2d.png" not in proc.stderr
     # Runtime public/job/manifest.json must NOT be written when pre-check fails
     assert not (tmp_path / "stage-renderer" / "public" / "job" / "manifest.json").exists()
+
+
+def _create_dir_link(link_path: Path, target_dir: Path) -> None:
+    import os
+
+    link_path.parent.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        proc = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link_path), str(target_dir)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+        )
+        assert proc.returncode == 0, f"mklink /J failed: {proc.stdout} {proc.stderr}"
+    else:
+        os.symlink(str(target_dir), str(link_path), target_is_directory=True)
+
+
+def _remove_dir_link(link_path: Path) -> None:
+    import os
+
+    if link_path.exists() or link_path.is_symlink():
+        if os.name == "nt":
+            os.rmdir(link_path)
+        else:
+            os.unlink(link_path)
+
+
+def test_stage_assets_junction_traversal_and_prop_bind(tmp_path: Path) -> None:
+    import yaml
+
+    repo_root = tmp_path / "repo"
+    pack_dir = repo_root / "packs" / "demo_sample"
+    shutil.copytree(REPO_ROOT / "packs" / "demo_sample", pack_dir)
+    (repo_root / "configs").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(REPO_ROOT / "configs" / "settings.yaml", repo_root / "configs" / "settings.yaml")
+
+    # External directory outside repo_root/stage-renderer/public (simulates Windows mklink /J mount)
+    ext_root = tmp_path / "external_share"
+    ext_files = {
+        "bgm/shared_loop.wav": b"RIFF0000WAVEfmt bgm",
+        "bg/shared_room.png": TINY_PNG_BYTES,
+        "props/cup.png": TINY_PNG_BYTES,
+        "ganso_chibi/mini.png": TINY_PNG_BYTES,
+        "sfx/pop.wav": b"RIFF0000WAVEfmt sfx",
+    }
+    for rel, content in ext_files.items():
+        p = ext_root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(content)
+
+    # Outside secret file that traversal attempts must NEVER reach
+    outside_secret = tmp_path / "outside_secret.png"
+    outside_secret.write_bytes(b"SECRET_DATA")
+
+    assets_dir = repo_root / "stage-renderer" / "public" / "assets"
+    created_links: list[Path] = []
+    try:
+        for sub in ("bgm", "bg", "props", "ganso_chibi", "sfx"):
+            lp = assets_dir / sub
+            _create_dir_link(lp, ext_root / sub)
+            created_links.append(lp)
+
+        script_path = pack_dir / "scripts" / "junction_test.yaml"
+        script_data = {
+            "project_id": "junction_test",
+            "title": "junction test",
+            "default_bg": "assets/bg/shared_room.png",
+            "bgm": "assets/bgm/shared_loop.wav",
+            "shots": [
+                {
+                    "shot_id": "S01",
+                    "character": "sora",
+                    "text": "测试联接目录素材",
+                    "visual_mode": "stage_2d",
+                    "props": [
+                        {"id": "cup_prop", "image": "assets/props/cup.png", "style": "sticker"},
+                        {"id": "mini_prop", "image": "assets/ganso_chibi/mini.png", "style": "chibi"},
+                    ],
+                    "sfx": [{"name": "pop", "at_sec": 0.1}],
+                },
+                {
+                    "shot_id": "S02",
+                    "character": "hana",
+                    "text": "测试非法绝对路径被拦下",
+                    "visual_mode": "static",
+                    "image": str(outside_secret),
+                },
+            ],
+        }
+        script_path.write_text(yaml.safe_dump(script_data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+        app = create_app(pack_dir=pack_dir, script_path=script_path, base_dir=repo_root)
+        client = TestClient(app)
+
+        # 1. _inspect_stage_assets finds all 5 junction assets, rejects external drive/abs path
+        inspect_resp = client.get("/api/assets/junction_test", params={"script_name": script_path.name})
+        assert inspect_resp.status_code == 200
+        idata = inspect_resp.json()
+        by_path = {a["path"]: a for a in idata["assets"]}
+        for rel in (
+            "assets/bgm/shared_loop.wav",
+            "assets/bg/shared_room.png",
+            "assets/props/cup.png",
+            "assets/ganso_chibi/mini.png",
+            "assets/sfx/pop.wav",
+        ):
+            assert by_path[rel]["exists"] is True, f"Expected {rel} to exist through junction"
+        assert by_path["assets/props/cup.png"]["prop_id"] == "cup_prop"
+        assert by_path["assets/ganso_chibi/mini.png"]["prop_id"] == "mini_prop"
+        # External absolute path must be marked missing (never read)
+        s02_img = next(a for a in idata["assets"] if a["shot_id"] == "S02" and a["category"] == "image")
+        assert s02_img["exists"] is False
+
+        # 2. /library traverses junctions and returns canonical assets/... paths
+        lib_resp = client.get("/api/assets/junction_test/library")
+        assert lib_resp.status_code == 200
+        lib_paths = {f["path"] for f in lib_resp.json()["files"]}
+        assert {
+            "assets/bgm/shared_loop.wav",
+            "assets/bg/shared_room.png",
+            "assets/props/cup.png",
+            "assets/ganso_chibi/mini.png",
+            "assets/sfx/pop.wav",
+        }.issubset(lib_paths)
+
+        # 3. /file serves files inside junction and rejects traversal/drive paths
+        f_ok = client.get("/api/assets/junction_test/file/assets/bgm/shared_loop.wav")
+        assert f_ok.status_code == 200
+        assert f_ok.content == b"RIFF0000WAVEfmt bgm"
+
+        for bad_path in (
+            "assets/bgm/../../outside_secret.png",
+            "assets/props/../outside_secret.png",
+            "C:/Windows/win.ini",
+            "outside_secret.png",
+            "/assets/bgm/shared_loop.wav",
+        ):
+            r_bad = client.get(f"/api/assets/junction_test/file/{bad_path}")
+            assert r_bad.status_code in (400, 404), f"Expected block for {bad_path}, got {r_bad.status_code}"
+
+        # 4. /upload writes into junction directory and binds prop_id to YAML props[].image
+        up_resp = client.post(
+            "/api/assets/junction_test/upload",
+            json={
+                "filename": "new_cup.png",
+                "content_base64": base64.b64encode(TINY_PNG_BYTES).decode("ascii"),
+                "category": "prop",
+                "shot_id": "S01",
+                "prop_id": "cup_prop",
+                "target_path": "assets/props/new_cup.png",
+                "script_name": script_path.name,
+                "bind_to_script": True,
+            },
+        )
+        assert up_resp.status_code == 200, up_resp.text
+        assert up_resp.json()["uploaded"] is True
+        assert up_resp.json()["script_updated"] is True
+        assert (ext_root / "props" / "new_cup.png").is_file()
+
+        # Upload traversal and drive path must still be rejected
+        for bad_target in (
+            "assets/props/../../outside_secret.png",
+            "C:/temp/evil.png",
+            "assets/props/sub\x00evil.png",
+            "/assets/props/abs.png",
+        ):
+            r_up_bad = client.post(
+                "/api/assets/junction_test/upload",
+                json={
+                    "filename": "x.png",
+                    "content_base64": base64.b64encode(TINY_PNG_BYTES).decode("ascii"),
+                    "category": "prop",
+                    "target_path": bad_target,
+                },
+            )
+            assert r_up_bad.status_code == 400, f"Expected 400 for target_path={bad_target!r}, got {r_up_bad.status_code}"
+
+        # 5. /bind updates props[].image by (shot_id, prop_id) precisely through junction
+        bind_ok = client.post(
+            "/api/assets/junction_test/bind",
+            json={
+                "asset_path": "assets/props/cup.png",
+                "category": "chibi",
+                "shot_id": "S01",
+                "prop_id": "mini_prop",
+                "script_name": script_path.name,
+            },
+        )
+        assert bind_ok.status_code == 200, bind_ok.text
+        props_after = bind_ok.json()["script"]["shots"][0]["props"]
+        assert props_after[0]["id"] == "cup_prop" and props_after[0]["image"] == "assets/props/new_cup.png"
+        assert props_after[1]["id"] == "mini_prop" and props_after[1]["image"] == "assets/props/cup.png"
+
+        # Bind missing prop_id / unknown prop_id returns 400 / 404
+        assert (
+            client.post(
+                "/api/assets/junction_test/bind",
+                json={
+                    "asset_path": "assets/props/cup.png",
+                    "category": "prop",
+                    "shot_id": "S01",
+                    "script_name": script_path.name,
+                },
+            ).status_code
+            == 400
+        )
+        assert (
+            client.post(
+                "/api/assets/junction_test/bind",
+                json={
+                    "asset_path": "assets/props/cup.png",
+                    "category": "prop",
+                    "shot_id": "S01",
+                    "prop_id": "no_such_prop",
+                    "script_name": script_path.name,
+                },
+            ).status_code
+            == 404
+        )
+        # HTML contract includes prop/chibi dropdown binding hooks
+        html = client.get("/").text
+        assert "data-bind-prop=" in html
+        assert "data-upload-prop=" in html
+    finally:
+        for lp in created_links:
+            _remove_dir_link(lp)
