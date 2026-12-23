@@ -947,9 +947,103 @@
     }
     .mid-cues-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .mid-cue-row {
-      display: grid; grid-template-columns: 72px minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; align-items: center;
+      display: grid; grid-template-columns: 112px minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; align-items: center;
     }
     .mid-cue-row input, .mid-cue-row select { font-size: 11.5px; padding: 4px 6px; }
+    .mid-cue-row .mc-sec { width: 100%; min-width: 96px; }
+
+    /* Zero-threshold Onboarding, Doctor 4-Light & Edge TTS Banner */
+    .doctor-lights {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 3px 6px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--bg-subtle);
+    }
+    .doctor-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 2px 7px; border-radius: 999px; border: none;
+      background: transparent; color: var(--text-soft);
+      font-size: 11px; font-weight: 600; cursor: pointer;
+      transition: background 0.14s ease, color 0.14s ease, transform 0.12s ease;
+    }
+    .doctor-pill:hover { background: var(--panel-2); color: var(--text); }
+    .doctor-pill:active { transform: scale(0.97); }
+    .doctor-dot {
+      width: 7px; height: 7px; border-radius: 999px; background: var(--muted); flex-shrink: 0;
+    }
+    .doctor-dot.ok { background: #22c55e; box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.22); }
+    .doctor-dot.warn { background: #f59e0b; box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.24); }
+    .doctor-dot.error { background: #ef4444; box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.24); }
+    .doctor-panel {
+      display: none; margin-bottom: 12px; padding: 12px 14px;
+      border-radius: var(--radius-lg); border: 1px solid var(--border-strong);
+      background: var(--panel); box-shadow: var(--shadow-sm);
+    }
+    .doctor-panel.open { display: block; }
+    .doctor-panel-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      margin-bottom: 10px; flex-wrap: wrap;
+    }
+    .doctor-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px;
+    }
+    .doctor-card {
+      border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+      background: var(--panel-2); display: flex; flex-direction: column; gap: 6px;
+    }
+    .doctor-card.warn { border-color: rgba(245, 158, 11, 0.45); }
+    .doctor-card.error { border-color: rgba(239, 68, 68, 0.5); }
+    .doctor-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .doctor-card-title { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; }
+    .doctor-card-text { font-size: 11.5px; color: var(--text-soft); line-height: 1.45; }
+    .doctor-cmd-row {
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+      padding-top: 2px;
+    }
+    .doctor-cmd {
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 11px; padding: 3px 7px; border-radius: 6px;
+      background: var(--bg-subtle); border: 1px solid var(--border); color: var(--text);
+    }
+    .edge-banner {
+      display: none; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      margin-bottom: 12px; padding: 10px 14px; border-radius: 12px;
+      border: 1px solid rgba(245, 158, 11, 0.55);
+      background: rgba(245, 158, 11, 0.12);
+      color: var(--text); font-size: 12.5px; line-height: 1.45;
+    }
+    .edge-banner.show { display: flex; }
+    .edge-banner strong { color: #f59e0b; }
+    [data-theme="light"] .edge-banner { background: #fffbeb; border-color: #f59e0b; }
+    [data-theme="light"] .edge-banner strong { color: #b45309; }
+    .edge-banner-inline {
+      display: none; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600;
+      padding: 3px 9px; border-radius: 999px;
+      border: 1px solid rgba(245, 158, 11, 0.5); background: rgba(245, 158, 11, 0.14); color: #f59e0b;
+    }
+    [data-theme="light"] .edge-banner-inline { color: #b45309; background: #fef3c7; }
+    .edge-banner-inline.show { display: inline-flex; }
+    .onboarding-strip {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      margin-bottom: 12px; padding: 9px 14px; border-radius: 12px;
+      border: 1px solid var(--border); background: var(--panel);
+    }
+    .onboarding-strip.hidden { display: none; }
+    .onboarding-steps {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--text-soft);
+    }
+    .onboarding-step {
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .onboarding-idx {
+      width: 18px; height: 18px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
+      font-size: 10.5px; font-weight: 800; background: var(--bg-subtle); border: 1px solid var(--border-strong); color: var(--text);
+    }
+    .onboarding-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .help-icon-btn {
+      width: 28px; height: 28px; padding: 0; border-radius: 999px;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 13px;
+    }
 
     /* Responsive */
     @media (max-width: 1260px) {
@@ -987,6 +1081,12 @@
       </div>
 
       <div class="global-controls">
+        <div class="doctor-lights" id="doctorLights" aria-label="环境诊断状态灯">
+          <button type="button" class="doctor-pill" data-doc-key="tts_engine" title="点击展开环境诊断"><span class="doctor-dot" id="dot_tts_engine"></span><span>配音</span></button>
+          <button type="button" class="doctor-pill" data-doc-key="live2d_assets" title="点击展开环境诊断"><span class="doctor-dot" id="dot_live2d_assets"></span><span>Live2D</span></button>
+          <button type="button" class="doctor-pill" data-doc-key="ffmpeg" title="点击展开环境诊断"><span class="doctor-dot" id="dot_ffmpeg"></span><span>FFmpeg</span></button>
+          <button type="button" class="doctor-pill" data-doc-key="remotion" title="点击展开环境诊断"><span class="doctor-dot" id="dot_remotion"></span><span>Remotion</span></button>
+        </div>
         <nav class="page-tabs" aria-label="工作台视图切换">
           <button type="button" class="page-tab active" id="tabStudioBtn">配音抽卡</button>
           <button type="button" class="page-tab" id="tabAssetsBtn">舞台素材 <span class="badge red tab-badge" id="assetsMissingBadge" style="display:none;">缺 0</span></button>
@@ -997,17 +1097,60 @@
         </div>
         <div class="control-group">
           <span class="control-label">配音引擎</span>
-          <select id="providerSelect" title="选择 TTS Provider">
-            <option value="mock">mock（快速联调）</option>
-            <option value="gpt_sovits">gpt_sovits（本地声线）</option>
+          <select id="providerSelect" title="选择配音引擎">
+            <option value="gpt_sovits">gpt_sovits（本地角色克隆 AI）</option>
+            <option value="edge_tts">edge_tts（免费在线通用语音）</option>
           </select>
         </div>
+        <div class="control-group" id="edgeVoiceWrap" style="display:none;">
+          <span class="control-label">音色</span>
+          <select id="edgeVoiceSelect" title="选择 Edge TTS 通用音色"></select>
+        </div>
+        <button id="onboardingHelpBtn" type="button" class="btn-ghost btn-sm help-icon-btn" title="显示 4 步入门引导">?</button>
         <button id="themeBtn" class="btn-ghost btn-sm" title="切换深浅主题">亮/暗</button>
       </div>
     </div>
   </header>
 
   <div class="shell">
+    <section class="doctor-panel" id="doctorPanel" aria-label="环境诊断详情">
+      <div class="doctor-panel-head">
+        <div>
+          <strong style="font-size:13px;">环境诊断（Doctor）</strong>
+          <span class="meta-note" id="doctorSummaryText" style="margin-left:8px;">正在探测本地环境…</span>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="btn-ghost btn-sm" id="doctorRefreshBtn">重新检测</button>
+          <button type="button" class="btn-ghost btn-sm" id="doctorCloseBtn">收起</button>
+        </div>
+      </div>
+      <div class="doctor-grid" id="doctorGrid"></div>
+    </section>
+
+    <div class="edge-banner" id="edgeTtsBanner" role="status">
+      <div>
+        <strong>当前为 Edge TTS 免费在线通用语音（需联网，非本地角色克隆 AI）</strong>
+        <div class="meta-note">适合零门槛快速试听与写台本；如需角色克隆音色，请启动本地 GPT-SoVITS（127.0.0.1:9880）后切回。</div>
+      </div>
+      <button type="button" class="btn-ghost btn-sm" id="switchLocalGptBtn">切回本地 GPT-SoVITS</button>
+    </div>
+
+    <section class="onboarding-strip" id="onboardingStrip" aria-label="新手 4 步入门引导">
+      <div class="onboarding-steps">
+        <span class="onboarding-step"><span class="onboarding-idx">1</span>检查顶栏状态灯</span>
+        <span class="meta-note">→</span>
+        <span class="onboarding-step"><span class="onboarding-idx">2</span>选择或编辑台本</span>
+        <span class="meta-note">→</span>
+        <span class="onboarding-step"><span class="onboarding-idx">3</span>选择配音引擎并试听抽卡</span>
+        <span class="meta-note">→</span>
+        <span class="onboarding-step"><span class="onboarding-idx">4</span>在「舞台素材」核对资源、调摆位并合成</span>
+      </div>
+      <div class="onboarding-actions">
+        <button type="button" class="btn-ghost btn-sm" id="onboardingCollapseBtn">收起</button>
+        <button type="button" class="btn-ghost btn-sm" id="onboardingDismissBtn">不再显示</button>
+      </div>
+    </section>
+
     <!-- Layer 2: Progressive 4-Step Pipeline -->
     <section class="pipeline-bar" aria-label="四步制片流水线">
       <div class="step-card" data-step="1">
@@ -1157,6 +1300,7 @@
           <div class="section-title-group">
             <h2 class="section-title">分镜与配音台词</h2>
             <span class="badge neutral" id="audioReadyPill">已配音 0 / 0</span>
+            <span class="edge-banner-inline" id="edgeInlineBadge">Edge TTS 在线通用语音</span>
           </div>
           <div class="section-actions">
             <button id="openLive2dBtn" class="btn-ghost btn-sm" title="打开 Live2D 动作与表情试看器">Live2D 试看</button>
@@ -1423,6 +1567,8 @@
       script: null,
       characters: [],
       modelProfiles: ["v2", "v2Pro", "v2ProPlus"],
+      edgeVoices: [],
+      doctor: null,
       synthMeta: {},
       shotTuning: {},
       openTuning: {},
@@ -1705,6 +1851,118 @@
       state.pollTimer = setInterval(tick, 350);
     }
 
+    function formatApiError(payload, fallback = "操作失败") {
+      if (!payload) return fallback;
+      if (typeof payload === "string") return payload;
+      const reason = payload.reason || payload.detail || payload.error || fallback;
+      const hint = payload.hint && !String(reason).includes(payload.hint) ? `\n建议：${payload.hint}` : "";
+      return `${reason}${hint}`;
+    }
+
+    function syncProviderUi() {
+      const isEdge = $("providerSelect")?.value === "edge_tts";
+      $("edgeTtsBanner")?.classList.toggle("show", isEdge);
+      $("edgeInlineBadge")?.classList.toggle("show", isEdge);
+      const wrap = $("edgeVoiceWrap");
+      if (wrap) wrap.style.display = isEdge ? "flex" : "none";
+    }
+
+    function populateEdgeVoices(voices) {
+      const sel = $("edgeVoiceSelect");
+      if (!sel || !Array.isArray(voices) || !voices.length) return;
+      const prev = sel.value;
+      sel.innerHTML = voices
+        .map((v) => `<option value="${escapeHtml(v.id)}">${escapeHtml(v.label || v.id)}</option>`)
+        .join("");
+      if (prev && voices.some((v) => v.id === prev)) sel.value = prev;
+    }
+
+    async function loadDoctorStatus() {
+      try {
+        const res = await fetch("/api/doctor");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        state.doctor = data;
+        if (Array.isArray(data.edge_voices) && data.edge_voices.length && !state.edgeVoices.length) {
+          state.edgeVoices = data.edge_voices;
+          populateEdgeVoices(state.edgeVoices);
+        }
+        const checks = Array.isArray(data.checks) ? data.checks : [];
+        const okCount = checks.filter((c) => c.status === "ok").length;
+        const summaryEl = $("doctorSummaryText");
+        if (summaryEl) {
+          summaryEl.textContent = `${okCount}/${checks.length} 项就绪` + (data.status === "ok" ? "" : "（点击卡片按提示修复）");
+        }
+        checks.forEach((c) => {
+          const dot = $(`dot_${c.key}`);
+          if (dot) dot.className = `doctor-dot ${c.status}`;
+        });
+        const grid = $("doctorGrid");
+        if (grid) {
+          const badgeMap = { ok: ["green", "正常"], warn: ["warn", "提示"], error: ["red", "待处理"] };
+          grid.innerHTML = checks
+            .map((c) => {
+              const [bCls, bTxt] = badgeMap[c.status] || ["neutral", c.status];
+              const cmdHtml = c.command
+                ? `<div class="doctor-cmd-row"><code class="doctor-cmd">${escapeHtml(c.command)}</code><button type="button" class="btn-ghost btn-sm" data-copy-cmd="${escapeHtml(c.command)}">复制</button></div>`
+                : "";
+              const actionHtml =
+                c.action === "switch_edge_tts"
+                  ? `<button type="button" class="btn-primary btn-sm" data-doc-action="switch_edge_tts">一键切换 Edge TTS</button>`
+                  : c.action === "open_assets"
+                  ? `<button type="button" class="btn-ghost btn-sm" data-doc-action="open_assets">前往舞台素材</button>`
+                  : "";
+              return `
+                <article class="doctor-card ${escapeHtml(c.status)}">
+                  <div class="doctor-card-top">
+                    <span class="doctor-card-title"><span class="doctor-dot ${escapeHtml(c.status)}"></span>${escapeHtml(c.label)}</span>
+                    <span class="badge ${bCls}">${bTxt} · ${escapeHtml(c.summary || "")}</span>
+                  </div>
+                  <div class="doctor-card-text">${escapeHtml(c.reason || "")}</div>
+                  ${c.hint ? `<div class="meta-note">操作建议：${escapeHtml(c.hint)}</div>` : ""}
+                  ${cmdHtml}
+                  ${actionHtml ? `<div style="margin-top:2px;">${actionHtml}</div>` : ""}
+                </article>`;
+            })
+            .join("");
+          grid.querySelectorAll("[data-copy-cmd]").forEach((btn) => {
+            btn.addEventListener("click", async () => {
+              const cmd = btn.dataset.copyCmd;
+              try {
+                await navigator.clipboard.writeText(cmd);
+                showToast(`已复制命令：${cmd}`, "ok");
+              } catch {
+                showToast(`请手动复制：${cmd}`, "info", 3200);
+              }
+            });
+          });
+          grid.querySelectorAll("[data-doc-action]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const act = btn.dataset.docAction;
+              if (act === "switch_edge_tts") {
+                $("providerSelect").value = "edge_tts";
+                syncProviderUi();
+                showToast("已切换到 Edge TTS（免费在线通用语音）", "info", 2800);
+              } else if (act === "open_assets") {
+                $("tabAssetsBtn")?.click();
+                $("doctorPanel")?.classList.remove("open");
+              }
+            });
+          });
+        }
+      } catch (err) {
+        const summaryEl = $("doctorSummaryText");
+        if (summaryEl) summaryEl.textContent = `诊断探测失败：${err.message}`;
+      }
+    }
+
+    const ONBOARDING_STORAGE_KEY = "kirastudio_hide_onboarding_v1";
+    function syncOnboardingInitial() {
+      let hidden = false;
+      try { hidden = localStorage.getItem(ONBOARDING_STORAGE_KEY) === "1"; } catch {}
+      $("onboardingStrip")?.classList.toggle("hidden", hidden);
+    }
+
     async function loadState(scriptName = null, keepProgress = false) {
       const qs = scriptName ? `?script_name=${encodeURIComponent(scriptName)}` : "";
       const res = await fetch(`/api/state${qs}`);
@@ -1717,12 +1975,18 @@
       state.modelProfiles = Array.isArray(data.model_profiles) && data.model_profiles.length
         ? data.model_profiles
         : ["v2", "v2Pro", "v2ProPlus"];
+      if (Array.isArray(data.edge_voices) && data.edge_voices.length) {
+        state.edgeVoices = data.edge_voices;
+        populateEdgeVoices(state.edgeVoices);
+      }
       state.manifestExists = Boolean(data.manifest_exists);
       showPreviewVideo(data.preview_video_url);
       setDirty(false);
       renderAll();
+      syncProviderUi();
       loadAudioLibrary();
       loadStageAssets();
+      loadDoctorStatus();
       if (!keepProgress) {
         setProgress(
           data.manifest_exists ? 100 : 0,
@@ -2153,6 +2417,7 @@
               project_id: state.script.project_id,
             };
             if (shot.tts_text && shot.tts_text.trim()) reqBody.tts_text = shot.tts_text.trim();
+            if (provider === "edge_tts" && $("edgeVoiceSelect")?.value) reqBody.edge_voice = $("edgeVoiceSelect").value;
             if (tune.model_profile) reqBody.model_profile = tune.model_profile;
             if (tune.temperature !== "" && tune.temperature != null) reqBody.temperature = Number(tune.temperature);
             if (tune.top_k !== "" && tune.top_k != null) reqBody.top_k = Number(tune.top_k);
@@ -2163,7 +2428,7 @@
               body: JSON.stringify(reqBody),
             });
             const payload = await res.json();
-            if (!res.ok) throw new Error(payload.detail || "合成失败");
+            if (!res.ok) throw new Error(formatApiError(payload, "合成失败"));
             shot.audio_url = payload.audio_url;
             state.synthMeta[shot.shot_id] = payload;
             renderAll({ flashShotId: shot.shot_id });
@@ -2172,7 +2437,7 @@
             showToast(`${shot.shot_id} 单句合成完成`, "ok");
           } catch (err) {
             setProgress(0, "单句失败", err.message, "danger");
-            showToast(`合成失败：${err.message}`, "danger", 3200);
+            showToast(`合成失败：${err.message}`, "danger", 5200);
           } finally {
             synthBtn.disabled = false;
             synthBtn.textContent = prevLabel;
@@ -2300,7 +2565,11 @@
         body: JSON.stringify({ script_name: state.scriptName, provider }),
       });
       const data = await res.json();
-      if (!res.ok) return setProgress(0, "启动失败", data.detail || "未知错误", "danger");
+      if (!res.ok) {
+        const msg = formatApiError(data, "未知错误");
+        showToast(`启动失败：${msg}`, "danger", 5200);
+        return setProgress(0, "启动失败", msg, "danger");
+      }
       pollJob(data.job_id, "run");
     });
     $("renderBtn").addEventListener("click", async () => {
@@ -3100,6 +3369,7 @@
         shot.stage.left = shot.stage.right || null;
         shot.stage.right = tmp;
         renderStageLayoutEditor();
+        setDirty(true);
         showToast("已交换左右槽位（待保存）", "info");
       });
     }
@@ -3184,14 +3454,14 @@
             body: JSON.stringify({ script_name: state.scriptName }),
           });
           const payload = await res.json();
-          if (!res.ok) throw new Error(payload.detail || "同步失败");
+          if (!res.ok) throw new Error(formatApiError(payload, "同步失败"));
           state.manifestExists = true;
           updatePipelineSummary();
           await loadStageAssets();
           showToast(`已将 ${payload.total_shots} 条定稿配音同步到 manifest.json`, "ok", 3000);
           setProgress(100, "已同步定稿配音", `provider=web_preview · ${payload.total_shots} 句 · ${payload.total_audio_sec}s`, "ok");
         } catch (err) {
-          showToast(`同步失败：${err.message}`, "danger", 3600);
+          showToast(`同步失败：${err.message}`, "danger", 4800);
           setProgress(0, "同步失败", err.message, "danger");
         } finally {
           btn.disabled = false;
@@ -3199,6 +3469,34 @@
       });
     }
 
+    $("providerSelect")?.addEventListener("change", syncProviderUi);
+    $("switchLocalGptBtn")?.addEventListener("click", () => {
+      $("providerSelect").value = "gpt_sovits";
+      syncProviderUi();
+      showToast("已切回本地 GPT-SoVITS（127.0.0.1:9880）", "ok");
+    });
+    $("doctorLights")?.querySelectorAll(".doctor-pill").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const panel = $("doctorPanel");
+        panel?.classList.toggle("open");
+        if (panel?.classList.contains("open")) loadDoctorStatus();
+      });
+    });
+    $("doctorCloseBtn")?.addEventListener("click", () => $("doctorPanel")?.classList.remove("open"));
+    $("doctorRefreshBtn")?.addEventListener("click", () => loadDoctorStatus());
+    $("onboardingCollapseBtn")?.addEventListener("click", () => $("onboardingStrip")?.classList.add("hidden"));
+    $("onboardingDismissBtn")?.addEventListener("click", () => {
+      try { localStorage.setItem(ONBOARDING_STORAGE_KEY, "1"); } catch {}
+      $("onboardingStrip")?.classList.add("hidden");
+      showToast("已隐藏新手引导，可随时点顶栏 ? 重新打开", "info", 2800);
+    });
+    $("onboardingHelpBtn")?.addEventListener("click", () => {
+      try { localStorage.removeItem(ONBOARDING_STORAGE_KEY); } catch {}
+      $("onboardingStrip")?.classList.remove("hidden");
+    });
+
+    syncOnboardingInitial();
+    syncProviderUi();
     loadState().catch((err) => setProgress(0, "初始化失败", err.message, "danger"));
   </script>
 </body>

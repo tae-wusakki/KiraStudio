@@ -1,5 +1,5 @@
 pipeline:
-  default_tts_provider: mock
+  default_tts_provider: gpt_sovits
   output_dir: output
   audio_cache_dir: output/audio_cache
   visual_cache_dir: output/visual_cache

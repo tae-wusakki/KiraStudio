@@ -15,7 +15,6 @@ from dubbing_pipeline.pipeline.runner import PipelineRunner, run_pipeline_sync
 from dubbing_pipeline.providers import (
     GPTSoVITSError,
     GPTSoVITSProvider,
-    MockTTSProvider,
     TTSRequest,
 )
 from dubbing_pipeline.providers.gpt_sovits import detect_text_lang
@@ -59,13 +58,19 @@ def test_demo_pack_script_parses_multilingual_shots() -> None:
     assert [s.lang for s in doc.shots] == ["zh", "ja", "auto"]
 
 
-def test_demo_pack_runs_end_to_end_with_mock(tmp_path: Path) -> None:
+def test_demo_pack_runs_end_to_end_with_mock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from _fake_tts import FakeTestTTSProvider
+
+    monkeypatch.setattr(
+        "dubbing_pipeline.pipeline.runner.create_tts_provider",
+        lambda name, settings, voice_refs_path=None: FakeTestTTSProvider(provider_name=name),
+    )
     pack_root, cfg = load_pack(DEMO_PACK)
     summary = run_pipeline_sync(
         script_path=pack_root / "scripts" / "demo_manzai.yaml",
         characters_path=cfg.resolve_characters_path(pack_root),
         settings_path=REPO_ROOT / "configs" / "settings.yaml",
-        provider_override="mock",
+        provider_override="edge_tts",
         base_dir=tmp_path,
         output_dir_override=tmp_path / "out",
     )

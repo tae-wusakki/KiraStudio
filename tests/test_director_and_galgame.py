@@ -34,7 +34,13 @@ def test_director_dsl_shorthand_and_structured_parse() -> None:
     assert s.director[2].sec == 0.8
 
 
-def test_galgame_demo_runs_with_overlap_dead_air_and_i2v_queue(tmp_path: Path) -> None:
+def test_galgame_demo_runs_with_overlap_dead_air_and_i2v_queue(tmp_path: Path, monkeypatch) -> None:
+    from _fake_tts import FakeTestTTSProvider
+
+    monkeypatch.setattr(
+        "dubbing_pipeline.pipeline.runner.create_tts_provider",
+        lambda name, settings, voice_refs_path=None: FakeTestTTSProvider(provider_name=name),
+    )
     script_path = DEMO_PACK / "scripts" / "demo_galgame_16x9.yaml"
     doc = load_script(script_path)
     assert doc.template == "galgame_16x9"
@@ -44,7 +50,7 @@ def test_galgame_demo_runs_with_overlap_dead_air_and_i2v_queue(tmp_path: Path) -
         script_path=script_path,
         characters_path=DEMO_PACK / "characters.yaml",
         settings_path=REPO_ROOT / "configs" / "settings.yaml",
-        provider_override="mock",
+        provider_override="edge_tts",
         base_dir=tmp_path,
         output_dir_override=tmp_path / "out",
     )

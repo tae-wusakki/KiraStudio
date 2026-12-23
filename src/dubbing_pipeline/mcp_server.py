@@ -37,13 +37,13 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "synth_line",
-        "description": "Synthesize a single dialogue line with mock or local gpt_sovits provider.",
+        "description": "Synthesize a single dialogue line with local gpt_sovits or online edge_tts provider.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "text": {"type": "string"},
                 "character": {"type": "string"},
-                "provider": {"type": "string", "default": "mock"},
+                "provider": {"type": "string", "default": "gpt_sovits"},
                 "lang": {"type": "string", "default": "auto"},
                 "pack_dir": {"type": "string", "default": "packs/demo_sample"},
                 "out_wav": {"type": "string"},
@@ -59,7 +59,7 @@ TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "script_path": {"type": "string"},
                 "pack_dir": {"type": "string", "default": "packs/demo_sample"},
-                "provider": {"type": "string", "default": "mock"},
+                "provider": {"type": "string", "default": "gpt_sovits"},
                 "output_dir": {"type": "string", "default": "output"},
             },
             "required": ["script_path"],
@@ -180,7 +180,7 @@ def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, A
         if not settings_path.is_file():
             settings_path = repo_root / "configs" / "settings.yaml"
         settings = load_settings(settings_path)
-        provider_name = str(args.get("provider", "mock"))
+        provider_name = str(args.get("provider", "gpt_sovits"))
         provider = create_tts_provider(provider_name, settings, voice_refs_path=voice_refs_path)
         text = str(args["text"])
         lang = detect_text_lang(text, explicit_lang=str(args.get("lang", "auto")))
@@ -217,7 +217,7 @@ def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, A
         chars = load_characters(cfg.resolve_characters_path(pack_root))
         doc = load_script(args["script_path"])
         provider = create_tts_provider(
-            str(args.get("provider", "mock")),
+            str(args.get("provider", "gpt_sovits")),
             settings,
             voice_refs_path=voice_refs_path,
         )

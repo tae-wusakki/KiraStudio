@@ -19,7 +19,8 @@ from dubbing_pipeline.audio.envelope import compute_mouth_envelope
 from dubbing_pipeline.parser import load_characters, load_settings
 from dubbing_pipeline.pipeline.cache import AudioCacheManager
 from dubbing_pipeline.pipeline.runner import PipelineRunner, create_tts_provider
-from dubbing_pipeline.providers import MockTTSProvider, TTSRequest
+from _fake_tts import FakeTestTTSProvider, make_fake_tts_factory
+from dubbing_pipeline.providers import TTSRequest
 from dubbing_pipeline.web.app import create_app
 
 
@@ -80,9 +81,10 @@ def test_render_preview_passes_manifest_and_out_flags(tmp_path: Path) -> None:
         settings_path=REPO_ROOT / "configs" / "settings.yaml",
         base_dir=tmp_path,
         command_runner=fake_runner,
+        tts_provider_factory=make_fake_tts_factory,
     )
     client = TestClient(app)
-    r_run = client.post("/api/run", json={"script_name": "demo_manzai.yaml", "provider": "mock"})
+    r_run = client.post("/api/run", json={"script_name": "demo_manzai.yaml", "provider": "edge_tts"})
     assert r_run.status_code == 200
 
     r_ren = client.post("/api/render/preview", json={"script_name": "demo_manzai.yaml"})
@@ -146,9 +148,10 @@ def test_export_resolve_handles_real_blocked_unavailable_output(tmp_path: Path) 
         settings_path=REPO_ROOT / "configs" / "settings.yaml",
         base_dir=tmp_path,
         command_runner=fake_runner,
+        tts_provider_factory=make_fake_tts_factory,
     )
     client = TestClient(app)
-    assert client.post("/api/run", json={"script_name": "demo_manzai.yaml", "provider": "mock"}).status_code == 200
+    assert client.post("/api/run", json={"script_name": "demo_manzai.yaml", "provider": "edge_tts"}).status_code == 200
 
     r_exp = client.post("/api/export/resolve", json={"script_name": "demo_manzai.yaml", "auto_import": True})
     assert r_exp.status_code == 200
@@ -170,7 +173,7 @@ def test_synth_shot_rejects_dotdot_project_id_and_writes_nothing_outside(tmp_pat
     r = client.post(
         "/api/shots/S01/synth",
         json={
-            "provider": "mock",
+            "provider": "edge_tts",
             "text": "hello",
             "character": "sora",
             "project_id": "..",
@@ -186,7 +189,7 @@ def test_resolve_clip_path_rejects_traversal(tmp_path: Path) -> None:
     runner = PipelineRunner(
         settings=settings,
         characters=chars,
-        provider=MockTTSProvider(),
+        provider=FakeTestTTSProvider(),
         base_dir=tmp_path,
         pack_dir=DEMO_PACK,
     )
@@ -194,7 +197,11 @@ def test_resolve_clip_path_rejects_traversal(tmp_path: Path) -> None:
         runner._resolve_clip_path("../../secret.wav")
 
 
-def test_provider_cross_pack_isolation_and_app_reuse(tmp_path: Path) -> None:
+def test_provider_cross_pack_isolation_and_app_reuse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "dubbing_pipeline.web.app.create_tts_provider",
+        lambda name, settings, voice_refs_path=None: FakeTestTTSProvider(provider_name=name),
+    )
     settings = load_settings(REPO_ROOT / "configs" / "settings.yaml")
     refs_a = tmp_path / "a_refs.json"
     refs_b = tmp_path / "b_refs.json"
@@ -217,11 +224,11 @@ def test_provider_cross_pack_isolation_and_app_reuse(tmp_path: Path) -> None:
     client = TestClient(app)
     r1 = client.post(
         "/api/shots/S01/synth",
-        json={"provider": "mock", "text": "one", "character": "sora", "project_id": "demo_manzai"},
+        json={"provider": "edge_tts", "text": "one", "character": "sora", "project_id": "demo_manzai"},
     )
     r2 = client.post(
         "/api/shots/S02/synth",
-        json={"provider": "mock", "text": "two", "character": "sora", "project_id": "demo_manzai"},
+        json={"provider": "edge_tts", "text": "two", "character": "sora", "project_id": "demo_manzai"},
     )
     assert r1.status_code == 200 and r2.status_code == 200
     assert len(app.state.provider_cache) == 1

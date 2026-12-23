@@ -146,11 +146,14 @@ def test_web_emotion_refs_and_live2d_catalog_degraded_and_live(tmp_path: Path, m
         ),
         encoding="utf-8",
     )
+    from _fake_tts import make_fake_tts_factory
+
     app = create_app(
         pack_dir=pack,
         script_path=pack / "scripts" / "demo_manzai.yaml",
         settings_path=REPO_ROOT / "configs" / "settings.yaml",
         base_dir=tmp_path,
+        tts_provider_factory=make_fake_tts_factory,
     )
     client = TestClient(app)
 
@@ -160,7 +163,7 @@ def test_web_emotion_refs_and_live2d_catalog_degraded_and_live(tmp_path: Path, m
 
     r_synth = client.post(
         "/api/shots/S01/synth",
-        json={"provider": "mock", "text": "测试", "character": "sora", "emotion": "happy", "project_id": "demo_manzai"},
+        json={"provider": "gpt_sovits", "text": "测试", "character": "sora", "emotion": "happy", "project_id": "demo_manzai"},
     )
     assert r_synth.status_code == 200
     assert r_synth.json()["matched_emotion_ref"] == "happy"

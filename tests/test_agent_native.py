@@ -43,7 +43,13 @@ def test_doctor_json_cli() -> None:
     assert "gpt_sovits_9880" in data["services"]
 
 
-def test_mcp_server_rpc_and_all_5_tools(tmp_path: Path) -> None:
+def test_mcp_server_rpc_and_all_5_tools(tmp_path: Path, monkeypatch) -> None:
+    from _fake_tts import FakeTestTTSProvider
+
+    monkeypatch.setattr(
+        "dubbing_pipeline.mcp_server.create_tts_provider",
+        lambda name, settings, voice_refs_path=None: FakeTestTTSProvider(provider_name=name),
+    )
     init_resp = handle_rpc_request({"jsonrpc": "2.0", "id": 1, "method": "initialize"})
     assert init_resp["result"]["serverInfo"]["name"] == "kirastudio-mcp"
 
@@ -76,7 +82,7 @@ def test_mcp_server_rpc_and_all_5_tools(tmp_path: Path) -> None:
         {
             "text": "ちょっと休憩しようよ",
             "character": "hana",
-            "provider": "mock",
+            "provider": "edge_tts",
             "lang": "auto",
             "pack_dir": str(DEMO_PACK),
             "out_wav": str(out_wav),
@@ -91,7 +97,7 @@ def test_mcp_server_rpc_and_all_5_tools(tmp_path: Path) -> None:
         {
             "script_path": str(DEMO_PACK / "scripts" / "demo_png_sprites.yaml"),
             "pack_dir": str(DEMO_PACK),
-            "provider": "mock",
+            "provider": "edge_tts",
             "output_dir": str(tmp_path / "out"),
         },
     )

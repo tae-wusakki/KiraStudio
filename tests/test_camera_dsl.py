@@ -245,12 +245,18 @@ def test_director_agent_assigns_camera_presets() -> None:
 
 
 def test_demo_camera_manifest_and_fcpxml_keyframe_animation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from _fake_tts import FakeTestTTSProvider
+
+    monkeypatch.setattr(
+        "dubbing_pipeline.pipeline.runner.create_tts_provider",
+        lambda name, settings, voice_refs_path=None: FakeTestTTSProvider(provider_name=name),
+    )
     script_path = DEMO_PACK / "scripts" / "demo_camera_dsl.yaml"
     summary = run_pipeline_sync(
         script_path=script_path,
         characters_path=DEMO_PACK / "characters.yaml",
         settings_path=REPO_ROOT / "configs" / "settings.yaml",
-        provider_override="mock",
+        provider_override="edge_tts",
         base_dir=tmp_path,
         output_dir_override=tmp_path / "out",
     )

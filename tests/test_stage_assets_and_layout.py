@@ -39,7 +39,9 @@ def test_stage_slot_layout_defaults_and_custom_values() -> None:
 
 def test_stage_assets_inspect_upload_library_file_bind_and_sync(tmp_path: Path) -> None:
     pack_dir = _prepare_temp_pack(tmp_path)
-    app = create_app(pack_dir=pack_dir, base_dir=tmp_path)
+    from _fake_tts import make_fake_tts_factory
+
+    app = create_app(pack_dir=pack_dir, base_dir=tmp_path, tts_provider_factory=make_fake_tts_factory)
     client = TestClient(app)
 
     state = client.get("/api/state").json()
@@ -180,7 +182,7 @@ def test_stage_assets_inspect_upload_library_file_bind_and_sync(tmp_path: Path) 
         sr = client.post(
             f"/api/shots/{shot['shot_id']}/synth",
             json={
-                "provider": "mock",
+                "provider": "edge_tts",
                 "text": shot["text"],
                 "character": first_char,
                 "project_id": project_id,
@@ -221,7 +223,9 @@ def test_render_preview_blocks_missing_assets_and_render_manifest_exits_nonzero(
     isolated_render_script = scripts_dir / "render_manifest.mjs"
     shutil.copy2(REPO_ROOT / "stage-renderer" / "scripts" / "render_manifest.mjs", isolated_render_script)
 
-    app = create_app(pack_dir=pack_dir, base_dir=tmp_path)
+    from _fake_tts import make_fake_tts_factory
+
+    app = create_app(pack_dir=pack_dir, base_dir=tmp_path, tts_provider_factory=make_fake_tts_factory)
     client = TestClient(app)
 
     state = client.get("/api/state").json()
@@ -399,7 +403,9 @@ def test_stage_options_auto_discovery_live2d_and_sprites(tmp_path: Path, monkeyp
     (sprite_hana / "shy_open.png").write_bytes(TINY_PNG_BYTES)
 
     pack_dir = _prepare_temp_pack(tmp_path)
-    app = create_app(pack_dir=pack_dir, base_dir=tmp_path)
+    from _fake_tts import make_fake_tts_factory
+
+    app = create_app(pack_dir=pack_dir, base_dir=tmp_path, tts_provider_factory=make_fake_tts_factory)
     client = TestClient(app)
 
     res = client.get("/api/stage/options")

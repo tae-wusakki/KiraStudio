@@ -52,11 +52,14 @@ def test_parse_remotion_progress_formats() -> None:
 
 def test_web_console_full_api_flow(tmp_path: Path) -> None:
     pack_dir = _copy_demo_pack(tmp_path)
+    from _fake_tts import make_fake_tts_factory
+
     app = create_app(
         pack_dir=pack_dir,
         script_path=pack_dir / "scripts" / "demo_manzai.yaml",
         settings_path=REPO_ROOT / "configs" / "settings.yaml",
         base_dir=tmp_path,
+        tts_provider_factory=make_fake_tts_factory,
     )
     client = TestClient(app)
 
@@ -94,7 +97,7 @@ def test_web_console_full_api_flow(tmp_path: Path) -> None:
     r_synth = client.post(
         "/api/shots/S01/synth",
         json={
-            "provider": "mock",
+            "provider": "edge_tts",
             "text": "控制台保存测试台词。",
             "character": "sora",
             "emotion": "neutral",
@@ -113,7 +116,7 @@ def test_web_console_full_api_flow(tmp_path: Path) -> None:
     assert r_audio.content[:4] == b"RIFF"
 
     # 5. Legacy synchronous run endpoint
-    r_run = client.post("/api/run", json={"script_name": state["script_name"], "provider": "mock"})
+    r_run = client.post("/api/run", json={"script_name": state["script_name"], "provider": "edge_tts"})
     assert r_run.status_code == 200
     summary = r_run.json()
     assert summary["total_shots"] == 3
@@ -142,17 +145,20 @@ def test_async_jobs_progress_render_and_resolve_export(tmp_path: Path) -> None:
             return 1
         return 0
 
+    from _fake_tts import make_fake_tts_factory
+
     app = create_app(
         pack_dir=pack_dir,
         script_path=pack_dir / "scripts" / "demo_manzai.yaml",
         settings_path=REPO_ROOT / "configs" / "settings.yaml",
         base_dir=tmp_path,
         command_runner=fake_runner,
+        tts_provider_factory=make_fake_tts_factory,
     )
     client = TestClient(app)
 
     # 1. Async episode run with monotonic real progress to 100%
-    r_async = client.post("/api/run/async", json={"script_name": "demo_manzai.yaml", "provider": "mock"})
+    r_async = client.post("/api/run/async", json={"script_name": "demo_manzai.yaml", "provider": "edge_tts"})
     assert r_async.status_code == 200
     job_run, progress_seq = _wait_job(client, r_async.json()["job_id"])
     assert job_run["status"] == "succeeded"

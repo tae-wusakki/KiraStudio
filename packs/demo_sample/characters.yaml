@@ -1,17 +1,19 @@
 characters:
   sora:
     display_name: "Sora"
-    provider: "mock"
+    provider: "edge_tts"
     voice_id: "demo_sora"
     default_image: "assets/chars/sora_closed.png"
     default_speed: 1.0
     extra_params:
       format: "wav"
+      edge_voice: "zh-CN-YunxiNeural"
   hana:
     display_name: "Hana"
-    provider: "mock"
+    provider: "edge_tts"
     voice_id: "demo_hana"
     default_image: "assets/chars/hana_closed.png"
     default_speed: 1.0
     extra_params:
       format: "wav"
+      edge_voice: "zh-CN-XiaoxiaoNeural"

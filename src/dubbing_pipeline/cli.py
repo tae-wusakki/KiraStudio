@@ -119,7 +119,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("script", help="剧本文件路径 (.yaml / .md)")
     p_run.add_argument(
         "--provider",
-        choices=["mock", "fish_audio", "gpt_sovits"],
+        choices=["gpt_sovits", "edge_tts", "fish_audio"],
         default=None,
         help="覆盖默认 TTS Provider",
     )

@@ -27,9 +27,9 @@ from dubbing_pipeline.parser import (
     load_settings,
 )
 from dubbing_pipeline.providers import (
+    EdgeTTSProvider,
     FishAudioProvider,
     GPTSoVITSProvider,
-    MockTTSProvider,
     TTSProvider,
     TTSRequest,
     VisualRequest,
@@ -96,8 +96,8 @@ def create_tts_provider(
     *,
     voice_refs_path: str | Path | None = None,
 ) -> TTSProvider:
-    if provider_name == "mock":
-        return MockTTSProvider()
+    if provider_name == "edge_tts":
+        return EdgeTTSProvider()
     if provider_name == "fish_audio":
         return FishAudioProvider(
             max_concurrency=settings.pipeline.tts_concurrency,
@@ -112,7 +112,7 @@ def create_tts_provider(
             timeout_sec=max(60.0, settings.pipeline.tts_timeout_sec),
         )
     raise ValueError(
-        f"Unsupported TTS provider: '{provider_name}' (supported: mock, fish_audio, gpt_sovits)"
+        f"不支持的配音引擎: '{provider_name}'（已移除白噪音 mock 假模型；可用引擎：gpt_sovits, edge_tts, fish_audio）"
     )
 
 

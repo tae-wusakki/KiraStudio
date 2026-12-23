@@ -270,7 +270,7 @@ class CharactersRegistry(BaseModel):
 
 
 class PipelineSettings(BaseModel):
-    default_tts_provider: str = "mock"
+    default_tts_provider: str = "gpt_sovits"
     output_dir: str = "output"
     audio_cache_dir: str = "output/audio_cache"
     visual_cache_dir: str = "output/visual_cache"

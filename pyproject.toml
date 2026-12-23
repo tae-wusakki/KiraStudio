@@ -28,6 +28,9 @@ web = [
     "fastapi>=0.110",
     "uvicorn>=0.29",
 ]
+edge = [
+    "edge-tts>=6.1",
+]
 
 [project.scripts]
 kirastudio = "dubbing_pipeline.cli:main"

@@ -138,8 +138,10 @@ def _prepare_temp_pack(tmp_path: Path) -> Path:
 
 
 def test_web_synth_prefers_tts_text_and_voice_profile_update(tmp_path: Path) -> None:
+    from _fake_tts import make_fake_tts_factory
+
     pack_dir = _prepare_temp_pack(tmp_path)
-    app = create_app(pack_dir=pack_dir, base_dir=tmp_path)
+    app = create_app(pack_dir=pack_dir, base_dir=tmp_path, tts_provider_factory=make_fake_tts_factory)
     client = TestClient(app)
 
     state_resp = client.get("/api/state")
@@ -152,7 +154,7 @@ def test_web_synth_prefers_tts_text_and_voice_profile_update(tmp_path: Path) -> 
     synth_resp = client.post(
         "/api/shots/S01/synth",
         json={
-            "provider": "mock",
+            "provider": "edge_tts",
             "text": "字幕正文 / CiRCLE",
             "tts_text": "谐音 / 瑟口",
             "character": first_char,
@@ -206,8 +208,10 @@ def test_audio_cache_key_unchanged() -> None:
 
 
 def test_audio_manager_list_delete_clear(tmp_path: Path) -> None:
+    from _fake_tts import make_fake_tts_factory
+
     pack_dir = _prepare_temp_pack(tmp_path)
-    app = create_app(pack_dir=pack_dir, base_dir=tmp_path)
+    app = create_app(pack_dir=pack_dir, base_dir=tmp_path, tts_provider_factory=make_fake_tts_factory)
     client = TestClient(app)
 
     state_data = client.get("/api/state").json()
@@ -222,7 +226,7 @@ def test_audio_manager_list_delete_clear(tmp_path: Path) -> None:
         r = client.post(
             f"/api/shots/{sid}/synth",
             json={
-                "provider": "mock",
+                "provider": "edge_tts",
                 "text": "测试音频管理",
                 "character": first_char,
                 "project_id": project_id,
@@ -235,7 +239,7 @@ def test_audio_manager_list_delete_clear(tmp_path: Path) -> None:
     r_s01_v2 = client.post(
         "/api/shots/S01/synth",
         json={
-            "provider": "mock",
+            "provider": "edge_tts",
             "text": "测试第二版",
             "character": first_char,
             "project_id": project_id,

@@ -9,7 +9,7 @@ import numpy as np
 
 from dubbing_pipeline.parser import CharactersRegistry, ScriptDocument, SettingsBundle
 from dubbing_pipeline.pipeline.runner import PipelineRunner
-from dubbing_pipeline.providers import MockTTSProvider
+from _fake_tts import FakeTestTTSProvider
 
 
 def _write_tone_wav(path: Path, duration_sec: float = 0.5, sr: int = 22050, freq: float = 440.0) -> None:
@@ -75,7 +75,7 @@ def test_audio_override_and_prefix_audio_splice(tmp_path: Path) -> None:
     runner = PipelineRunner(
         settings=settings,
         characters=characters,
-        provider=MockTTSProvider(),
+        provider=FakeTestTTSProvider(),
         base_dir=tmp_path,
     )
     summary = asyncio.run(runner.run_document(script))

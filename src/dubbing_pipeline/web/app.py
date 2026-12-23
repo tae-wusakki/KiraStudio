@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import importlib.util
 import json
 import os
 import re
+import shutil
+import socket
 import sys
 import tempfile
 import time
@@ -16,14 +19,14 @@ from typing import Any
 
 import yaml
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field, ValidationError
 
 from dubbing_pipeline.audio.envelope import compute_mouth_envelope
 from dubbing_pipeline.packs import load_pack
 from dubbing_pipeline.parser import ScriptDocument, load_characters, load_script, load_settings
 from dubbing_pipeline.pipeline.runner import PipelineRunner, ShotArtifact, create_tts_provider
-from dubbing_pipeline.providers import TTSRequest
+from dubbing_pipeline.providers import DEFAULT_EDGE_VOICES, EdgeTTSError, GPTSoVITSError, TTSRequest
 from dubbing_pipeline.providers.gpt_sovits import DEFAULT_MODEL_PROFILES, detect_text_lang
 from dubbing_pipeline.web.jobs import JobManager, parse_remotion_progress
 
@@ -112,7 +115,7 @@ class ScriptSaveRequest(BaseModel):
 
 
 class SynthLineRequest(BaseModel):
-    provider: str = Field(default="mock")
+    provider: str = Field(default="gpt_sovits")
     text: str = Field(..., min_length=1)
     tts_text: str | None = Field(default=None)
     character: str = Field(..., min_length=1)
@@ -120,6 +123,7 @@ class SynthLineRequest(BaseModel):
     lang: str | None = Field(default=None)
     speed: float = Field(default=1.0, gt=0.25, le=2.5)
     model_profile: str | None = Field(default=None)
+    edge_voice: str | None = Field(default=None)
     temperature: float | None = Field(default=None, ge=0.1, le=1.5)
     top_k: int | None = Field(default=None, ge=1, le=50)
     top_p: float | None = Field(default=None, ge=0.1, le=1.0)
@@ -136,7 +140,7 @@ class AdoptTakeRequest(BaseModel):
 
 class RunEpisodeRequest(BaseModel):
     script_name: str | None = None
-    provider: str = Field(default="mock")
+    provider: str = Field(default="gpt_sovits")
 
 
 class RenderPreviewRequest(BaseModel):
@@ -238,12 +242,60 @@ async def _default_command_runner(
     return await proc.wait()
 
 
+_SUPPORTED_WEB_PROVIDERS = frozenset({"gpt_sovits", "edge_tts"})
+
+
+def _check_tcp_port(host: str, port: int, timeout: float = 0.35) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _format_tts_error(provider: str, exc: Exception) -> dict[str, str]:
+    if isinstance(exc, EdgeTTSError):
+        reason = exc.reason
+        hint = exc.hint
+        return {"detail": f"{reason}\n建议：{hint}" if hint else reason, "reason": reason, "hint": hint}
+    if isinstance(exc, GPTSoVITSError):
+        raw = str(exc)
+        reason = raw
+        if "api_v2.py" in raw or "ConnectError" in raw or "无法连接" in raw or "Connection" in raw:
+            hint = "请先启动本地 GPT-SoVITS（默认监听 127.0.0.1:9880），或把顶栏配音引擎切换为 edge_tts（免费在线通用语音）。"
+        elif "未在 voice_refs.json" in raw:
+            hint = "请先在当前素材包的 voice_refs.json 中配置该角色的参考干声，或先切换到 edge_tts 试听。"
+        else:
+            hint = "请检查本地 GPT-SoVITS 日志与参考音频配置，或暂时切换到 edge_tts 排查。"
+        return {"detail": f"{reason}\n建议：{hint}", "reason": reason, "hint": hint}
+    reason = str(exc)
+    if provider == "gpt_sovits":
+        hint = "请确认本地 GPT-SoVITS（127.0.0.1:9880）已启动，或切换至 edge_tts 在线语音。"
+    else:
+        hint = "请执行 `pip install edge-tts` 并检查网络连接后重试。"
+    return {"detail": f"{reason}\n建议：{hint}", "reason": reason, "hint": hint}
+
+
+def _unsupported_provider_response(provider: str) -> JSONResponse:
+    if provider == "mock":
+        reason = "已移除白噪音/正弦波 mock 假配音引擎，严禁输出假音频占位。"
+        hint = "请选择 gpt_sovits（本地角色克隆 AI）或 edge_tts（免费在线通用语音，需先执行 `pip install edge-tts`）。"
+    else:
+        reason = f"不支持的配音引擎：{provider}"
+        hint = "可用引擎：gpt_sovits（本地角色克隆 AI）、edge_tts（免费在线通用语音）。"
+    return JSONResponse(
+        status_code=400,
+        content={"detail": f"{reason}\n建议：{hint}", "reason": reason, "hint": hint},
+    )
+
+
 def create_app(
     pack_dir: str | Path = "packs/demo_sample",
     script_path: str | Path | None = None,
     settings_path: str | Path | None = None,
     base_dir: str | Path | None = None,
     command_runner: CommandRunner | None = None,
+    tts_provider_factory: Callable[[str, Any, Path], Any] | None = None,
 ) -> FastAPI:
     repo_root = Path(base_dir).resolve() if base_dir else Path.cwd().resolve()
     pack_root, pack_cfg = load_pack(pack_dir)
@@ -279,6 +331,8 @@ def create_app(
         return task
 
     def _get_provider(provider_name: str, settings: Any, voice_refs_path: Path) -> Any:
+        if tts_provider_factory is not None:
+            return tts_provider_factory(provider_name, settings, voice_refs_path)
         mtime_ns = voice_refs_path.stat().st_mtime_ns if voice_refs_path.is_file() else 0
         key = (provider_name, str(voice_refs_path.resolve()), mtime_ns)
         cached = app.state.provider_cache.get(key)
@@ -287,6 +341,165 @@ def create_app(
         prov = create_tts_provider(provider_name, settings, voice_refs_path=voice_refs_path)
         app.state.provider_cache[key] = prov
         return prov
+
+    @app.get("/api/doctor")
+    async def get_doctor_status() -> dict[str, Any]:
+        # 1. TTS engines
+        gpt_up = _check_tcp_port("127.0.0.1", 9880)
+        edge_installed = bool(importlib.util.find_spec("edge_tts"))
+        if gpt_up:
+            tts_item = {
+                "key": "tts_engine",
+                "label": "配音引擎",
+                "status": "ok",
+                "summary": "GPT-SoVITS 在线" + (" · Edge TTS 可用" if edge_installed else ""),
+                "reason": "本地 GPT-SoVITS 服务已在 127.0.0.1:9880 响应。",
+                "hint": "可直接使用本地角色克隆 AI 配音。" if edge_installed else "如需零门槛在线通用语音，也可安装 edge-tts 作为备用。",
+                "command": "" if edge_installed else "pip install edge-tts",
+                "action": None,
+                "details": {"gpt_sovits_reachable": True, "edge_tts_installed": edge_installed},
+            }
+        elif edge_installed:
+            tts_item = {
+                "key": "tts_engine",
+                "label": "配音引擎",
+                "status": "warn",
+                "summary": "本地未启动 · Edge TTS 可用",
+                "reason": "未检测到本地 GPT-SoVITS 服务（127.0.0.1:9880）。",
+                "hint": "新手可一键切换到 Edge TTS（免费在线通用语音，需联网）；要使用角色克隆 AI 请先启动本地 GPT-SoVITS。",
+                "command": "",
+                "action": "switch_edge_tts",
+                "details": {"gpt_sovits_reachable": False, "edge_tts_installed": True},
+            }
+        else:
+            tts_item = {
+                "key": "tts_engine",
+                "label": "配音引擎",
+                "status": "error",
+                "summary": "无可用配音引擎",
+                "reason": "本地 GPT-SoVITS（127.0.0.1:9880）未启动，且当前环境未安装 edge-tts。",
+                "hint": "请启动本地 GPT-SoVITS 服务，或先安装免费的 Edge TTS 在线通用语音后再试听。",
+                "command": "pip install edge-tts",
+                "action": "switch_edge_tts",
+                "details": {"gpt_sovits_reachable": False, "edge_tts_installed": False},
+            }
+
+        # 2. Live2D & stage assets
+        l2d_dir = _resolve_live2d_dir(pack_root, repo_root)
+        l2d_count = 0
+        if l2d_dir is not None and l2d_dir.is_dir():
+            l2d_count = sum(
+                1
+                for sub in l2d_dir.iterdir()
+                if sub.is_dir() and ((sub / "model.json").is_file() or (sub / "meta.json").is_file())
+            )
+        if l2d_dir is not None and l2d_count > 0:
+            l2d_label = "KIRA_LIVE2D_DIR" if os.environ.get("KIRA_LIVE2D_DIR") else "assets/live2d"
+            l2d_item = {
+                "key": "live2d_assets",
+                "label": "Live2D 与舞台素材",
+                "status": "ok",
+                "summary": f"{l2d_count} 个 Live2D 角色",
+                "reason": f"已在 {l2d_label} 识别到 {l2d_count} 个 Live2D 角色模型。",
+                "hint": "可在「舞台素材」页核对背景/BGM/道具就绪度并调整站位。",
+                "command": "",
+                "action": "open_assets",
+                "details": {"live2d_dir_label": l2d_label, "live2d_char_count": l2d_count},
+            }
+        else:
+            env_set = bool(os.environ.get("KIRA_LIVE2D_DIR"))
+            l2d_item = {
+                "key": "live2d_assets",
+                "label": "Live2D 与舞台素材",
+                "status": "warn",
+                "summary": "未识别到 Live2D 模型",
+                "reason": (
+                    "KIRA_LIVE2D_DIR 已设置，但目录不存在或其中未找到 model.json/meta.json。"
+                    if env_set
+                    else "未配置 KIRA_LIVE2D_DIR，且默认 assets/live2d/ 目录为空。"
+                ),
+                "hint": "仍可使用 PNG 差分立绘模式；如需 Live2D 预览与动作下拉，请设置 KIRA_LIVE2D_DIR 指向模型根目录并重启工作台。",
+                "command": "set KIRA_LIVE2D_DIR=<your_live2d_dir>",
+                "action": "open_assets",
+                "details": {"live2d_dir_label": "KIRA_LIVE2D_DIR" if env_set else "未配置", "live2d_char_count": 0},
+            }
+
+        # 3. FFmpeg
+        ffmpeg_ok = bool(shutil.which("ffmpeg"))
+        if ffmpeg_ok:
+            ffmpeg_item = {
+                "key": "ffmpeg",
+                "label": "FFmpeg",
+                "status": "ok",
+                "summary": "已就绪",
+                "reason": "系统 PATH 中已检测到 ffmpeg，可进行 Edge TTS 转码与音视频合成。",
+                "hint": "无需额外操作。",
+                "command": "",
+                "action": None,
+                "details": {"available": True},
+            }
+        else:
+            ffmpeg_item = {
+                "key": "ffmpeg",
+                "label": "FFmpeg",
+                "status": "warn",
+                "summary": "未检测到",
+                "reason": "系统 PATH 中未找到 ffmpeg。",
+                "hint": "仅影响 Edge TTS 转码与最终音频/视频合成，不影响编写台本与调整摆位。",
+                "command": "winget install Gyan.FFmpeg",
+                "action": None,
+                "details": {"available": False},
+            }
+
+        # 4. Remotion render environment
+        node_ok = bool(shutil.which("node"))
+        stage_dir = repo_root / "stage-renderer"
+        nm_ok = (stage_dir / "node_modules" / "@remotion").is_dir() or (stage_dir / "node_modules").is_dir()
+        if node_ok and nm_ok:
+            remotion_item = {
+                "key": "remotion",
+                "label": "Remotion 渲染",
+                "status": "ok",
+                "summary": "Node 与依赖就绪",
+                "reason": "已检测到 node 可执行文件及 stage-renderer/node_modules。",
+                "hint": "素材齐全后即可直接点击「出预览视频」。",
+                "command": "",
+                "action": "open_assets",
+                "details": {"node_available": True, "node_modules_ready": True},
+            }
+        elif not node_ok:
+            remotion_item = {
+                "key": "remotion",
+                "label": "Remotion 渲染",
+                "status": "error",
+                "summary": "缺少 Node.js",
+                "reason": "系统 PATH 中未检测到 node。",
+                "hint": "不影响编辑台本与试听配音；如需渲染预览视频，请先安装 Node.js 18+ 并在 stage-renderer 执行 npm install。",
+                "command": "cd stage-renderer && npm install",
+                "action": None,
+                "details": {"node_available": False, "node_modules_ready": nm_ok},
+            }
+        else:
+            remotion_item = {
+                "key": "remotion",
+                "label": "Remotion 渲染",
+                "status": "warn",
+                "summary": "缺少前端依赖",
+                "reason": "已检测到 Node.js，但未找到 stage-renderer/node_modules。",
+                "hint": "不影响编辑台本与试听配音；渲染预览视频前请先安装 Remotion 依赖。",
+                "command": "cd stage-renderer && npm install",
+                "action": None,
+                "details": {"node_available": True, "node_modules_ready": False},
+            }
+
+        checks = [tts_item, l2d_item, ffmpeg_item, remotion_item]
+        statuses = {c["status"] for c in checks}
+        overall = "error" if "error" in statuses else ("warn" if "warn" in statuses else "ok")
+        return {
+            "status": overall,
+            "checks": checks,
+            "edge_voices": DEFAULT_EDGE_VOICES,
+        }
 
     @app.get("/", response_class=HTMLResponse)
     async def index() -> HTMLResponse:
@@ -355,7 +568,8 @@ def create_app(
             "preview_video_url": f"/api/video/{doc.project_id}/{preview_mp4.name}" if preview_mp4.is_file() else None,
             "characters": characters_list,
             "model_profiles": _list_model_profiles(voice_refs),
-            "providers": ["mock", "gpt_sovits"],
+            "providers": ["gpt_sovits", "edge_tts"],
+            "edge_voices": DEFAULT_EDGE_VOICES,
         }
 
     @app.get("/api/jobs/{job_id}")
@@ -457,8 +671,8 @@ def create_app(
     async def synth_shot(shot_id: str, req: SynthLineRequest) -> dict[str, Any]:
         _validate_safe_segment(shot_id, "shot_id")
         _validate_safe_segment(req.project_id, "project_id")
-        if req.provider not in {"mock", "gpt_sovits"}:
-            raise HTTPException(status_code=400, detail=f"Unsupported provider: {req.provider}")
+        if req.provider not in _SUPPORTED_WEB_PROVIDERS:
+            return _unsupported_provider_response(req.provider)
 
         voice_refs_path = pack_cfg.resolve_voice_refs_path(pack_root)
         voice_refs = _load_voice_refs_safe(voice_refs_path)
@@ -478,7 +692,8 @@ def create_app(
         else:
             override_profile = None
         model_profile = (
-            effective_profile if (char_ref or override_profile) else ("mock" if req.provider == "mock" else "default")
+            effective_profile if (req.provider == "gpt_sovits" and (char_ref or override_profile))
+            else ("edge_tts" if req.provider == "edge_tts" else "default")
         )
         passthrough_auto = bool(req.lang and req.lang.strip().lower() == "auto")
         resolved_lang = detect_text_lang(
@@ -489,6 +704,8 @@ def create_app(
         )
 
         extra_params: dict[str, Any] = {}
+        if req.provider == "edge_tts" and req.edge_voice:
+            extra_params["edge_voice"] = req.edge_voice.strip()
         if passthrough_auto:
             extra_params["passthrough_auto"] = True
         if override_profile:
@@ -518,7 +735,9 @@ def create_app(
         try:
             res = await provider.synthesize(tts_req)
         except Exception as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
+            err_body = _format_tts_error(req.provider, exc)
+            status_code = 503 if isinstance(exc, EdgeTTSError) and exc.code in {"edge_tts_missing", "ffmpeg_missing"} else 502
+            return JSONResponse(status_code=status_code, content=err_body)
         elapsed = round(time.perf_counter() - t0, 3)
 
         out_dir = (preview_root / req.project_id).resolve()
@@ -534,7 +753,7 @@ def create_app(
         if preview_root not in takes_dir.parents:
             raise HTTPException(status_code=400, detail="Invalid takes path")
         takes_dir.mkdir(parents=True, exist_ok=True)
-        safe_prof = re.sub(r"[^A-Za-z0-9_\-]", "", model_profile if req.provider == "gpt_sovits" else "mock") or "default"
+        safe_prof = re.sub(r"[^A-Za-z0-9_\-]", "", model_profile if req.provider == "gpt_sovits" else (req.edge_voice or "edge")) or "default"
         ts_tag = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:19]
         take_filename = f"{shot_id}__{ts_tag}__{safe_prof}.wav"
         take_wav = (takes_dir / take_filename).resolve()
@@ -545,7 +764,7 @@ def create_app(
         return {
             "shot_id": shot_id,
             "provider": req.provider,
-            "model_profile": model_profile if req.provider == "gpt_sovits" else "mock-sine",
+            "model_profile": model_profile if req.provider == "gpt_sovits" else (req.edge_voice or "edge-tts"),
             "matched_emotion_ref": matched_emotion_ref,
             "resolved_lang": resolved_lang,
             "used_text": used_text,
@@ -1394,8 +1613,8 @@ def create_app(
 
     @app.post("/api/run")
     async def run_episode(req: RunEpisodeRequest) -> dict[str, Any]:
-        if req.provider not in {"mock", "gpt_sovits"}:
-            raise HTTPException(status_code=400, detail=f"Unsupported provider: {req.provider}")
+        if req.provider not in _SUPPORTED_WEB_PROVIDERS:
+            return _unsupported_provider_response(req.provider)
         target_script = _resolve_script_path(pack_root, default_script_path, req.script_name)
         voice_refs_path = pack_cfg.resolve_voice_refs_path(pack_root)
         try:
@@ -1413,7 +1632,8 @@ def create_app(
             )
             summary = await runner.run_document(doc)
         except Exception as exc:
-            raise HTTPException(status_code=500, detail=str(exc)) from exc
+            err_body = _format_tts_error(req.provider, exc)
+            return JSONResponse(status_code=502, content=err_body)
         return {
             "project_id": summary.project_id,
             "title": summary.title,
@@ -1427,8 +1647,8 @@ def create_app(
 
     @app.post("/api/run/async")
     async def run_episode_async(req: RunEpisodeRequest) -> dict[str, Any]:
-        if req.provider not in {"mock", "gpt_sovits"}:
-            raise HTTPException(status_code=400, detail=f"Unsupported provider: {req.provider}")
+        if req.provider not in _SUPPORTED_WEB_PROVIDERS:
+            return _unsupported_provider_response(req.provider)
         target_script = _resolve_script_path(pack_root, default_script_path, req.script_name)
         doc = load_script(target_script)
         job = jobs.create_job("run_episode", stage="准备合成", detail=f"0/{len(doc.shots)} 句")
@@ -1478,8 +1698,17 @@ def create_app(
                     },
                 )
             except Exception as exc:
-                jobs.append_log(job.job_id, f"ERROR: {exc}")
-                jobs.update_job(job.job_id, status="failed", stage="合成失败", detail=str(exc), error=str(exc))
+                err_body = _format_tts_error(req.provider, exc)
+                jobs.append_log(job.job_id, f"ERROR: {err_body['reason']}")
+                if err_body["hint"]:
+                    jobs.append_log(job.job_id, f"建议：{err_body['hint']}")
+                jobs.update_job(
+                    job.job_id,
+                    status="failed",
+                    stage="合成失败",
+                    detail=err_body["reason"],
+                    error=err_body["detail"],
+                )
 
         _spawn_bg(_worker())
         return {"job_id": job.job_id, "status": job.status}
