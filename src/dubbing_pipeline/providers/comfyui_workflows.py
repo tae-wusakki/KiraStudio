@@ -122,6 +122,8 @@ def build_sdxl_i2i_workflow(
     checkpoint: str,
     image_name: str,
     negative_prompt: str = DEFAULT_SDXL_NEGATIVE,
+    width: int | None = None,
+    height: int | None = None,
     steps: int = 24,
     cfg: float = 5.5,
     denoise: float = 0.65,
@@ -153,29 +155,46 @@ def build_sdxl_i2i_workflow(
             "class_type": "LoadImage",
             "inputs": {"image": image_name},
         },
-        "5": {
-            "class_type": "VAEEncode",
-            "inputs": {"pixels": ["4", 0], "vae": ["1", 2]},
-        },
-        "6": {
-            "class_type": "KSampler",
+    }
+
+    pixels_ref: list[Any] = ["4", 0]
+    if width is not None and height is not None and int(width) > 0 and int(height) > 0:
+        w = align_multiple(width, multiple=8, minimum=64)
+        h = align_multiple(height, multiple=8, minimum=64)
+        workflow["11"] = {
+            "class_type": "ImageScale",
             "inputs": {
-                "model": ["1", 0],
-                "seed": resolved_seed,
-                "steps": max(1, int(steps)),
-                "cfg": float(cfg),
-                "sampler_name": sampler_name,
-                "scheduler": scheduler,
-                "positive": ["2", 0],
-                "negative": ["3", 0],
-                "latent_image": ["5", 0],
-                "denoise": clamped_denoise,
+                "image": ["4", 0],
+                "upscale_method": "lanczos",
+                "width": w,
+                "height": h,
+                "crop": "center",
             },
+        }
+        pixels_ref = ["11", 0]
+
+    workflow["5"] = {
+        "class_type": "VAEEncode",
+        "inputs": {"pixels": pixels_ref, "vae": ["1", 2]},
+    }
+    workflow["6"] = {
+        "class_type": "KSampler",
+        "inputs": {
+            "model": ["1", 0],
+            "seed": resolved_seed,
+            "steps": max(1, int(steps)),
+            "cfg": float(cfg),
+            "sampler_name": sampler_name,
+            "scheduler": scheduler,
+            "positive": ["2", 0],
+            "negative": ["3", 0],
+            "latent_image": ["5", 0],
+            "denoise": clamped_denoise,
         },
-        "7": {
-            "class_type": "VAEDecode",
-            "inputs": {"samples": ["6", 0], "vae": ["1", 2]},
-        },
+    }
+    workflow["7"] = {
+        "class_type": "VAEDecode",
+        "inputs": {"samples": ["6", 0], "vae": ["1", 2]},
     }
 
     image_ref: list[Any] = ["7", 0]

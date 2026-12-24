@@ -588,3 +588,299 @@ def test_ws_progress_end_to_end_and_ui_contracts(tmp_path: Path) -> None:
         assert 'id="comfyPickLastBtn"' in html
         assert "comfyFirstFrameSelect" not in html
         assert "comfyLastFrameSelect" not in html
+
+
+def test_ws_max_frame_size_and_slow_frame_not_truncated() -> None:
+    import asyncio
+    import hashlib
+    import struct
+
+    # 1. Oversized 64-bit frame header rejected before allocating payload
+    async def _test_oversized() -> None:
+        reader = asyncio.StreamReader()
+        # FIN=1, text opcode=1, unmasked, length=127 (64-bit extended), size=17 MiB > 16 MiB
+        oversized = 17 * 1024 * 1024
+        reader.feed_data(struct.pack("!BBQ", 0x81, 127, oversized))
+        reader.feed_eof()
+        with pytest.raises(ValueError, match="WebSocket frame exceeds max size"):
+            await read_ws_frame(reader, max_frame_bytes=16 * 1024 * 1024)
+
+    asyncio.run(_test_oversized())
+
+    # 2. Slow split frame (> 0.7s pause mid-frame) is NOT broken by old 0.5s timeout
+    async def _test_slow_frame() -> tuple[bool, list[dict[str, Any]]]:
+        payload_text = json.dumps(
+            {"type": "progress", "data": {"value": 21, "max": 28, "node": "5", "prompt_id": "p_slow"}}
+        ).encode("utf-8")
+        frame = struct.pack("!BB", 0x81, len(payload_text)) + payload_text
+        mid = len(frame) // 2
+
+        async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            try:
+                hdr = (await reader.readuntil(b"\r\n\r\n")).decode("latin-1")
+                key = ""
+                for line in hdr.split("\r\n"):
+                    if line.lower().startswith("sec-websocket-key:"):
+                        key = line.split(":", 1)[1].strip()
+                accept = base64.b64encode(
+                    hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode("ascii")).digest()
+                ).decode("ascii")
+                writer.write(
+                    (
+                        "HTTP/1.1 101 Switching Protocols\r\n"
+                        "Upgrade: websocket\r\n"
+                        "Connection: Upgrade\r\n"
+                        f"Sec-WebSocket-Accept: {accept}\r\n\r\n"
+                    ).encode("ascii")
+                )
+                await writer.drain()
+                writer.write(frame[:mid])
+                await writer.drain()
+                await asyncio.sleep(0.75)
+                writer.write(frame[mid:])
+                await writer.drain()
+                done_msg = json.dumps({"type": "executing", "data": {"node": None, "prompt_id": "p_slow"}}).encode("utf-8")
+                writer.write(struct.pack("!BB", 0x81, len(done_msg)) + done_msg)
+                await writer.drain()
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
+        srv = await asyncio.start_server(_handle, "127.0.0.1", 0)
+        port = srv.sockets[0].getsockname()[1]
+        events: list[dict[str, Any]] = []
+        stop = asyncio.Event()
+        async with srv:
+            ok = await watch_prompt_ws(
+                f"http://127.0.0.1:{port}",
+                "cid-slow",
+                "p_slow",
+                {"5": "KSampler"},
+                events.append,
+                stop,
+                timeout_sec=3.0,
+            )
+        return ok, events
+
+    ok, events = asyncio.run(_test_slow_frame())
+    assert ok is True
+    assert len(events) == 2
+    assert events[0]["event"] == "progress" and events[0]["value"] == 21 and events[0]["max"] == 28
+    assert events[1]["event"] == "executing" and events[1]["done"] is True
+
+
+def test_ws_handshake_precedes_queue_prompt(tmp_path: Path) -> None:
+    import asyncio
+    import hashlib
+    import struct
+    import threading
+
+    order: list[str] = []
+    ready_to_stop = threading.Event()
+    ws_port_box: list[int] = []
+    server_started = threading.Event()
+
+    def _run_ws_server() -> None:
+        async def _serve() -> None:
+            async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+                try:
+                    hdr = (await reader.readuntil(b"\r\n\r\n")).decode("latin-1")
+                    key = ""
+                    for line in hdr.split("\r\n"):
+                        if line.lower().startswith("sec-websocket-key:"):
+                            key = line.split(":", 1)[1].strip()
+                    accept = base64.b64encode(
+                        hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode("ascii")).digest()
+                    ).decode("ascii")
+                    writer.write(
+                        (
+                            "HTTP/1.1 101 Switching Protocols\r\n"
+                            "Upgrade: websocket\r\n"
+                            "Connection: Upgrade\r\n"
+                            f"Sec-WebSocket-Accept: {accept}\r\n\r\n"
+                        ).encode("ascii")
+                    )
+                    await writer.drain()
+                    order.append("ws_handshake")
+                    await asyncio.sleep(0.5)
+                    done_msg = json.dumps({"type": "executing", "data": {"node": None, "prompt_id": "mock_pid_1"}}).encode("utf-8")
+                    writer.write(struct.pack("!BB", 0x81, len(done_msg)) + done_msg)
+                    await writer.drain()
+                finally:
+                    writer.close()
+                    await writer.wait_closed()
+
+            srv = await asyncio.start_server(_handle, "127.0.0.1", 0)
+            ws_port_box.append(srv.sockets[0].getsockname()[1])
+            server_started.set()
+            async with srv:
+                while not ready_to_stop.is_set():
+                    await asyncio.sleep(0.05)
+
+        asyncio.run(_serve())
+
+    t = threading.Thread(target=_run_ws_server, daemon=True)
+    t.start()
+    assert server_started.wait(timeout=3.0)
+    try:
+        repo_root, pack_dir = _prepare_temp_repo(tmp_path)
+
+        class _OrderFakeClient(_FakeComfyClient):
+            def queue_prompt(self, prompt_dict: dict[str, Any], **kwargs: Any) -> str:
+                order.append("queue_prompt")
+                return super().queue_prompt(prompt_dict, **kwargs)
+
+        fake = _OrderFakeClient(online=True, base_url=f"http://127.0.0.1:{ws_port_box[0]}")
+        app = create_app(pack_dir=pack_dir, base_dir=repo_root, comfyui_client_factory=lambda _u: fake)
+        with TestClient(app) as client:
+            r = client.post(
+                "/api/comfyui/generate",
+                json={"mode": "t2i", "project_id": "demo_sample", "prompt": "order test"},
+            )
+            assert r.status_code == 200
+            job = _wait_job(client, r.json()["job_id"])
+            assert job["status"] == "succeeded"
+    finally:
+        ready_to_stop.set()
+        t.join(timeout=2.0)
+
+    assert order[:2] == ["ws_handshake", "queue_prompt"]
+
+
+def test_minimax_h3_av_decode_wiring_matches_subgraph() -> None:
+    wf = build_minimax_h3_i2v_workflow(prompt="test av wiring", turbo_mode=True, turbo_steps=4)
+    # Local subgraph video_minimax_h3_i2v.json connects SG:14[0] directly to SG:10[0] (LINK 225)
+    # and SG:23[0] (LINK 226), with no SeparateAVLatent node in between.
+    assert wf["14"]["class_type"] == "SamplerCustomAdvanced"
+    assert wf["10"]["class_type"] == "VAEDecode"
+    assert wf["10"]["inputs"]["samples"] == ["14", 0]
+    assert wf["10"]["inputs"]["vae"] == ["11", 0]
+    assert wf["23"]["class_type"] == "VAEDecodeAudio"
+    assert wf["23"]["inputs"]["samples"] == ["14", 0]
+    assert wf["23"]["inputs"]["vae"] == ["24", 0]
+    assert wf["91"]["class_type"] == "CreateVideo"
+    assert wf["91"]["inputs"]["audio"] == ["23", 0]
+
+
+def test_sdxl_i2i_inserts_imagescale_when_dimensions_given() -> None:
+    wf_no_scale = build_sdxl_i2i_workflow(
+        prompt="keep size",
+        checkpoint="Illustrious-XL-v2.0.safetensors",
+        image_name="ref.png",
+    )
+    assert all(n["class_type"] != "ImageScale" for n in wf_no_scale.values())
+    assert wf_no_scale["5"]["inputs"]["pixels"] == ["4", 0]
+
+    wf_scaled = build_sdxl_i2i_workflow(
+        prompt="resize safely",
+        checkpoint="Illustrious-XL-v2.0.safetensors",
+        image_name="ref_4k.png",
+        width=2001,
+        height=1503,
+    )
+    scale_nodes = [(nid, n) for nid, n in wf_scaled.items() if n["class_type"] == "ImageScale"]
+    assert len(scale_nodes) == 1
+    sid, snode = scale_nodes[0]
+    assert snode["inputs"]["image"] == ["4", 0]
+    assert snode["inputs"]["upscale_method"] == "lanczos"
+    assert snode["inputs"]["crop"] == "center"
+    assert snode["inputs"]["width"] % 8 == 0 and snode["inputs"]["width"] == 2008
+    assert snode["inputs"]["height"] % 8 == 0 and snode["inputs"]["height"] == 1504
+    assert wf_scaled["5"]["inputs"]["pixels"] == [sid, 0]
+
+
+def test_comfyui_concurrent_generate_returns_409_until_finished(tmp_path: Path) -> None:
+    import threading
+
+    repo_root, pack_dir = _prepare_temp_repo(tmp_path)
+    release_first = threading.Event()
+    entered_poll = threading.Event()
+
+    class _BlockingComfyClient(_FakeComfyClient):
+        def poll_history(self, prompt_id: str, timeout_sec: float = 10.0) -> dict[str, Any] | None:
+            if prompt_id == "mock_pid_1":
+                entered_poll.set()
+                release_first.wait(timeout=5.0)
+            return super().poll_history(prompt_id, timeout_sec=timeout_sec)
+
+    fake = _BlockingComfyClient(online=True)
+    app = create_app(pack_dir=pack_dir, base_dir=repo_root, comfyui_client_factory=lambda _u: fake)
+    with TestClient(app) as client:
+        r1 = client.post(
+            "/api/comfyui/generate",
+            json={"mode": "t2i", "project_id": "demo_sample", "prompt": "first job"},
+        )
+        assert r1.status_code == 200
+        assert entered_poll.wait(timeout=3.0)
+
+        r2 = client.post(
+            "/api/comfyui/generate",
+            json={"mode": "t2i", "project_id": "demo_sample", "prompt": "concurrent job"},
+        )
+        assert r2.status_code == 409
+        assert r2.json()["code"] == "comfyui_busy"
+
+        release_first.set()
+        job1 = _wait_job(client, r1.json()["job_id"])
+        assert job1["status"] == "succeeded"
+
+        r3 = client.post(
+            "/api/comfyui/generate",
+            json={"mode": "t2i", "project_id": "demo_sample", "prompt": "after release"},
+        )
+        assert r3.status_code == 200
+        job3 = _wait_job(client, r3.json()["job_id"])
+        assert job3["status"] == "succeeded"
+
+
+def test_comfyui_empty_outputs_on_success_fails_immediately(tmp_path: Path) -> None:
+    repo_root, pack_dir = _prepare_temp_repo(tmp_path)
+
+    class _EmptyOutputClient(_FakeComfyClient):
+        def poll_history(self, prompt_id: str, timeout_sec: float = 10.0) -> dict[str, Any] | None:
+            return {"status": {"status_str": "success", "completed": True}, "outputs": {}}
+
+    fake = _EmptyOutputClient(online=True)
+    app = create_app(pack_dir=pack_dir, base_dir=repo_root, comfyui_client_factory=lambda _u: fake)
+    t0 = time.monotonic()
+    with TestClient(app) as client:
+        r = client.post(
+            "/api/comfyui/generate",
+            json={"mode": "t2i", "project_id": "demo_sample", "prompt": "empty outputs"},
+        )
+        assert r.status_code == 200
+        job = _wait_job(client, r.json()["job_id"])
+    elapsed = time.monotonic() - t0
+    assert job["status"] == "failed"
+    assert elapsed < 3.0
+    assert "未找到图片或视频文件" in (job.get("reason") or "")
+
+
+def test_comfyui_jobs_prunes_oldest_completed_over_100(tmp_path: Path) -> None:
+    repo_root, pack_dir = _prepare_temp_repo(tmp_path)
+    fake = _FakeComfyClient(online=True)
+    app = create_app(pack_dir=pack_dir, base_dir=repo_root, comfyui_client_factory=lambda _u: fake)
+    with TestClient(app) as client:
+        # Seed 105 historical completed/failed jobs plus 1 running job
+        for i in range(105):
+            jid = f"cui_old_{i:03d}"
+            app.state.comfyui_jobs[jid] = {
+                "job_id": jid,
+                "status": "succeeded" if i % 2 == 0 else "failed",
+                "created_at_ts": float(i),
+            }
+        app.state.comfyui_jobs["cui_active_keep"] = {
+            "job_id": "cui_active_keep",
+            "status": "running",
+            "created_at_ts": 0.0,
+        }
+        r = client.post(
+            "/api/comfyui/generate",
+            json={"mode": "t2i", "project_id": "demo_sample", "prompt": "prune trigger"},
+        )
+        assert r.status_code == 200
+        job = _wait_job(client, r.json()["job_id"])
+        assert job["status"] == "succeeded"
+        assert len(app.state.comfyui_jobs) <= 100
+        assert "cui_active_keep" in app.state.comfyui_jobs
+        assert "cui_old_000" not in app.state.comfyui_jobs

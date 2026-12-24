@@ -201,8 +201,11 @@ def encode_ws_client_frame(opcode: int, payload: bytes = b"") -> bytes:
     return header + mask_key + masked
 
 
-async def read_ws_frame(reader: asyncio.StreamReader) -> tuple[bool, int, bytes]:
-    """Read a single RFC 6455 WebSocket frame from ``reader``."""
+async def read_ws_frame(
+    reader: asyncio.StreamReader,
+    max_frame_bytes: int = 16 * 1024 * 1024,
+) -> tuple[bool, int, bytes]:
+    """Read a single RFC 6455 WebSocket frame from ``reader`` with size cap."""
     head = await reader.readexactly(2)
     b0, b1 = head[0], head[1]
     fin = bool(b0 & 0x80)
@@ -213,6 +216,8 @@ async def read_ws_frame(reader: asyncio.StreamReader) -> tuple[bool, int, bytes]
         (length,) = struct.unpack("!H", await reader.readexactly(2))
     elif length == 127:
         (length,) = struct.unpack("!Q", await reader.readexactly(8))
+    if length > max_frame_bytes:
+        raise ValueError("WebSocket frame exceeds max size")
     mask_key = await reader.readexactly(4) if is_masked else b""
     payload = await reader.readexactly(length) if length > 0 else b""
     if is_masked:
@@ -222,7 +227,7 @@ async def read_ws_frame(reader: asyncio.StreamReader) -> tuple[bool, int, bytes]
 
 def parse_comfyui_ws_message(
     raw_text: str,
-    prompt_id: str,
+    prompt_id: str | None,
     node_types: dict[str, str] | None = None,
 ) -> dict[str, Any] | None:
     """Parse a ComfyUI ``/ws`` JSON message into a normalized progress event dict."""
@@ -237,7 +242,7 @@ def parse_comfyui_ws_message(
     if not isinstance(data, dict):
         return None
     msg_pid = data.get("prompt_id")
-    if msg_pid is not None and str(msg_pid) != str(prompt_id):
+    if prompt_id and msg_pid is not None and str(msg_pid) != str(prompt_id):
         return None
 
     nt_map = node_types or {}
@@ -305,17 +310,27 @@ def parse_comfyui_ws_message(
 async def watch_prompt_ws(
     base_url: str,
     client_id: str,
-    prompt_id: str,
+    prompt_id: str | list[str] | Callable[[], str | None] | None,
     node_types: dict[str, str],
     on_event: Callable[[dict[str, Any]], None],
     stop_event: asyncio.Event,
     timeout_sec: float = 5.0,
+    ready_event: asyncio.Event | None = None,
+    max_frame_bytes: int = 16 * 1024 * 1024,
 ) -> bool:
     """Subscribe to ComfyUI ``/ws?clientId=...`` via stdlib RFC 6455 client.
 
     Returns ``True`` if handshake succeeded and events were monitored, or ``False``
     on any connection/protocol error so callers can fall back to HTTP polling.
     """
+    def _resolve_pid() -> str | None:
+        if callable(prompt_id):
+            val = prompt_id()
+            return str(val) if val else None
+        if isinstance(prompt_id, list):
+            return str(prompt_id[0]) if prompt_id and prompt_id[0] else None
+        return str(prompt_id) if prompt_id else None
+
     parsed = urlparse(base_url)
     host = parsed.hostname or "127.0.0.1"
     use_ssl = parsed.scheme in ("https", "wss")
@@ -329,6 +344,7 @@ async def watch_prompt_ws(
     ).decode("ascii")
 
     writer: asyncio.StreamWriter | None = None
+    stop_task: asyncio.Task[bool] | None = None
     try:
         reader, writer = await asyncio.wait_for(
             asyncio.open_connection(host, port, ssl=use_ssl if use_ssl else None),
@@ -358,12 +374,26 @@ async def watch_prompt_ws(
         if headers.get("sec-websocket-accept") != expected_accept:
             return False
 
+        if ready_event is not None:
+            ready_event.set()
+
+        stop_task = asyncio.create_task(stop_event.wait())
         frag_chunks: list[bytes] = []
         while not stop_event.is_set():
-            try:
-                fin, opcode, payload = await asyncio.wait_for(read_ws_frame(reader), timeout=0.5)
-            except asyncio.TimeoutError:
-                continue
+            frame_task = asyncio.create_task(read_ws_frame(reader, max_frame_bytes=max_frame_bytes))
+            done, _ = await asyncio.wait(
+                {frame_task, stop_task},
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if stop_task in done:
+                if not frame_task.done():
+                    frame_task.cancel()
+                    try:
+                        await frame_task
+                    except (asyncio.CancelledError, OSError, asyncio.IncompleteReadError, ValueError):
+                        pass
+                break
+            fin, opcode, payload = frame_task.result()
             if opcode == 0x8:  # close
                 break
             if opcode == 0x9:  # ping -> pong
@@ -376,7 +406,7 @@ async def watch_prompt_ws(
                 if fin:
                     ev = parse_comfyui_ws_message(
                         payload.decode("utf-8", errors="replace"),
-                        prompt_id,
+                        _resolve_pid(),
                         node_types=node_types,
                     )
                     if ev is not None:
@@ -390,7 +420,7 @@ async def watch_prompt_ws(
                 if fin:
                     full_text = b"".join(frag_chunks).decode("utf-8", errors="replace")
                     frag_chunks = []
-                    ev = parse_comfyui_ws_message(full_text, prompt_id, node_types=node_types)
+                    ev = parse_comfyui_ws_message(full_text, _resolve_pid(), node_types=node_types)
                     if ev is not None:
                         on_event(ev)
                         if ev.get("event") == "executing" and ev.get("done"):
@@ -399,6 +429,14 @@ async def watch_prompt_ws(
     except (OSError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, asyncio.TimeoutError, ValueError):
         return False
     finally:
+        if stop_task is not None and not stop_task.done():
+            stop_task.cancel()
+            try:
+                await stop_task
+            except asyncio.CancelledError:
+                pass
+        if ready_event is not None and not ready_event.is_set():
+            ready_event.set()
         if writer is not None:
             try:
                 writer.close()

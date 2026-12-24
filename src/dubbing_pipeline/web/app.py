@@ -516,6 +516,24 @@ def create_app(
     app.state.bg_tasks = set()
     app.state.heavy_job_lock = asyncio.Lock()
     app.state.comfyui_jobs = {}
+    app.state.comfyui_job_lock = asyncio.Lock()
+
+    def _prune_comfyui_jobs(max_items: int = 100) -> None:
+        all_jobs = app.state.comfyui_jobs
+        if len(all_jobs) <= max_items:
+            return
+        removable = sorted(
+            (
+                (float(j.get("created_at_ts") or 0.0), jid)
+                for jid, j in all_jobs.items()
+                if j.get("status") not in ("queued", "running")
+            ),
+            key=lambda item: item[0],
+        )
+        for _, jid in removable:
+            if len(all_jobs) <= max_items:
+                break
+            all_jobs.pop(jid, None)
 
     def _get_comfyui_client() -> Any:
         settings = load_settings(resolved_settings_path)
@@ -2298,6 +2316,19 @@ def create_app(
         prompt_text = req.prompt.strip()
         if not prompt_text:
             raise HTTPException(status_code=400, detail="prompt 不能为空")
+        if app.state.comfyui_job_lock.locked():
+            reason = "已有 AI 生图/视频任务正在运行，请稍候完成后再提交，避免 8GB 显存溢出。"
+            hint = "可在「最近任务队列」中查看当前任务进度，完成后再次提交。"
+            return JSONResponse(
+                status_code=409,
+                content={
+                    "detail": f"{reason}\n建议：{hint}",
+                    "reason": reason,
+                    "hint": hint,
+                    "code": "comfyui_busy",
+                },
+            )
+
         if req.mode == "i2v" and req.turbo_steps not in (0, 4, 8):
             raise HTTPException(status_code=400, detail="turbo_steps 仅支持 4、8 或 0（关闭 Turbo）")
 
@@ -2385,10 +2416,26 @@ def create_app(
             "created_at_ts": now_ts,
             "finished_at_ts": None,
         }
+        if app.state.comfyui_job_lock.locked():
+            reason = "已有 AI 生图/视频任务正在运行，请稍候完成后再提交，避免 8GB 显存溢出。"
+            hint = "可在「最近任务队列」中查看当前任务进度，完成后再次提交。"
+            return JSONResponse(
+                status_code=409,
+                content={
+                    "detail": f"{reason}\n建议：{hint}",
+                    "reason": reason,
+                    "hint": hint,
+                    "code": "comfyui_busy",
+                },
+            )
+        await app.state.comfyui_job_lock.acquire()
+
         app.state.comfyui_jobs[job_id] = rec
+        _prune_comfyui_jobs(max_items=100)
 
         async def _comfy_worker() -> None:
             ws_stop = asyncio.Event()
+            ws_ready = asyncio.Event()
             ws_task: asyncio.Task[bool] | None = None
             ws_error_msg: list[str] = []
             try:
@@ -2427,6 +2474,8 @@ def create_app(
                         checkpoint=str(selected_ckpt),
                         image_name=str(uploaded_first),
                         negative_prompt=req.negative_prompt,
+                        width=req.width,
+                        height=req.height,
                         steps=req.steps,
                         cfg=req.cfg,
                         denoise=req.denoise,
@@ -2451,14 +2500,9 @@ def create_app(
                 rec["stage_label"] = "排队中"
                 rec["progress"] = 25
                 client_id = _uuid.uuid4().hex
-                try:
-                    prompt_id = await asyncio.to_thread(client.queue_prompt, wf, client_id=client_id)
-                except TypeError:
-                    prompt_id = await asyncio.to_thread(client.queue_prompt, wf)
-                rec["prompt_id"] = prompt_id
-
                 node_types = {str(nid): str(node.get("class_type") or "") for nid, node in wf.items() if isinstance(node, dict)}
                 ws_seen_event = False
+                prompt_id_ref: list[str] = []
 
                 def _on_ws_event(ev: dict[str, Any]) -> None:
                     nonlocal ws_seen_event
@@ -2506,12 +2550,24 @@ def create_app(
                         watch_prompt_ws(
                             ws_base_url,
                             client_id,
-                            prompt_id,
+                            prompt_id_ref,
                             node_types,
                             _on_ws_event,
                             ws_stop,
+                            ready_event=ws_ready,
                         )
                     )
+                    try:
+                        await asyncio.wait_for(ws_ready.wait(), timeout=2.0)
+                    except asyncio.TimeoutError:
+                        pass
+
+                try:
+                    prompt_id = await asyncio.to_thread(client.queue_prompt, wf, client_id=client_id)
+                except TypeError:
+                    prompt_id = await asyncio.to_thread(client.queue_prompt, wf)
+                prompt_id_ref.append(str(prompt_id))
+                rec["prompt_id"] = prompt_id
 
                 max_wait = 900.0 if req.mode == "i2v" else 180.0
                 poll_interval = 1.5 if req.mode == "i2v" else 0.6
@@ -2538,6 +2594,18 @@ def create_app(
                             )
                         if find_output_media(history_entry):
                             break
+                        if isinstance(status_obj, dict) and (
+                            status_obj.get("status_str") == "success" or status_obj.get("completed") is True
+                        ):
+                            raise ComfyUIError(
+                                "ComfyUI 工作流未返回可下载媒体文件",
+                                reason=(
+                                    f"prompt_id={prompt_id} 已完成（status_str={status_obj.get('status_str')}, "
+                                    f"completed={status_obj.get('completed')}），但 outputs 中未找到图片或视频文件。"
+                                ),
+                                hint="请检查 ComfyUI 工作流末尾是否包含 SaveImage / SaveVideo 节点，以及控制台是否有静默跳过。",
+                                code="comfyui_empty_output",
+                            )
                     if not ws_seen_event and hasattr(client, "get_queue"):
                         try:
                             q = await asyncio.to_thread(client.get_queue)
@@ -2601,32 +2669,34 @@ def create_app(
                     dest_path=dest_path,
                 )
 
-                rec["status"] = "succeeded"
+                rec["result_asset_path"] = rel_out
+                rec["result_url"] = f"/api/assets/{req.project_id}/file/{rel_out}"
+                rec["media_type"] = "video" if ext in allowed_vid else "image"
+                rec["size_bytes"] = dest_path.stat().st_size if dest_path.is_file() else 0
                 rec["progress"] = 100
                 rec["progress_pct"] = 100
                 rec["stage"] = "已完成"
                 rec["stage_label"] = "已完成"
                 rec["finished_at_ts"] = time.time()
-                rec["result_asset_path"] = rel_out
-                rec["result_url"] = f"/api/assets/{req.project_id}/file/{rel_out}"
-                rec["media_type"] = "video" if ext in allowed_vid else "image"
-                rec["size_bytes"] = dest_path.stat().st_size if dest_path.is_file() else 0
+                final_status = "succeeded"
             except ComfyUIError as exc:
-                rec["status"] = "failed"
                 rec["stage"] = "生成失败"
                 rec["stage_label"] = "生成失败"
                 rec["finished_at_ts"] = time.time()
                 rec["error"] = f"{exc.reason}\n建议：{exc.hint}" if exc.hint else exc.reason
                 rec["reason"] = exc.reason
                 rec["hint"] = exc.hint
+                final_status = "failed"
             except Exception as exc:
-                rec["status"] = "failed"
                 rec["stage"] = "生成异常"
                 rec["stage_label"] = "生成失败"
                 rec["finished_at_ts"] = time.time()
                 rec["error"] = str(exc)
                 rec["reason"] = str(exc)
                 rec["hint"] = "请检查 ComfyUI 服务状态与后端日志。"
+                final_status = "failed"
+            else:
+                final_status = "succeeded"
             finally:
                 ws_stop.set()
                 if ws_task is not None:
@@ -2636,8 +2706,17 @@ def create_app(
                         ws_task.cancel()
                     except Exception:
                         pass
+                if app.state.comfyui_job_lock.locked():
+                    app.state.comfyui_job_lock.release()
+                # Publish terminal status AFTER lock release so callers seeing done can immediately submit next job
+                rec["status"] = final_status
 
-        _spawn_bg(_comfy_worker())
+        try:
+            _spawn_bg(_comfy_worker())
+        except Exception:
+            if app.state.comfyui_job_lock.locked():
+                app.state.comfyui_job_lock.release()
+            raise
         return {
             "job_id": job_id,
             "status": rec["status"],
