@@ -6,69 +6,72 @@
   <title>KiraStudio · 漫才配音与舞台控制台</title>
   <style>
     :root {
-      --bg: #0A0C10;
-      --bg-subtle: #0E1117;
-      --panel: #11141B;
-      --panel-2: #161A23;
-      --panel-hover: #1D2230;
-      --border: rgba(255, 255, 255, 0.08);
-      --border-strong: rgba(255, 255, 255, 0.16);
-      --surface-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-      --text: #F1F5F9;
-      --text-soft: #CBD5E1;
-      --muted: #8B97AD;
-      --accent: #6366F1;
-      --accent-soft: rgba(99, 102, 241, 0.15);
-      --accent-2: #10B981;
-      --accent-2-soft: rgba(16, 185, 129, 0.14);
-      --accent-3: #F59E0B;
-      --accent-3-soft: rgba(245, 158, 11, 0.14);
-      --purple: #A78BFA;
-      --purple-soft: rgba(167, 139, 250, 0.14);
-      --warn: #F59E0B;
-      --warn-soft: rgba(245, 158, 11, 0.14);
-      --danger: #F43F5E;
-      --danger-soft: rgba(244, 63, 94, 0.14);
-      --checker-a: rgba(255, 255, 255, 0.06);
+      --font-mono: "Cascadia Mono", "JetBrains Mono", "Consolas", ui-monospace, SFMono-Regular, monospace;
+      --bg: #0C0D0F;
+      --bg-subtle: #111316;
+      --panel: #15171A;
+      --panel-2: #1B1E22;
+      --panel-hover: #22262C;
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.19);
+      --surface-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+      --text: #ECEEF0;
+      --text-soft: #C5CBD3;
+      --muted: #7F8792;
+      --accent: #14B8A6;
+      --accent-soft: rgba(20, 184, 166, 0.13);
+      --accent-fg: #071312;
+      --accent-2: #22C55E;
+      --accent-2-soft: rgba(34, 197, 94, 0.12);
+      --accent-3: #EAB308;
+      --accent-3-soft: rgba(234, 179, 8, 0.12);
+      --purple: #94A3B8;
+      --purple-soft: rgba(148, 163, 184, 0.12);
+      --warn: #D97706;
+      --warn-soft: rgba(217, 119, 6, 0.13);
+      --danger: #E11D48;
+      --danger-soft: rgba(225, 29, 72, 0.13);
+      --checker-a: rgba(255, 255, 255, 0.055);
       --checker-b: rgba(255, 255, 255, 0.015);
-      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32), 0 4px 12px rgba(0, 0, 0, 0.16);
-      --shadow-md: 0 12px 30px rgba(0, 0, 0, 0.42);
-      --header-bg: rgba(10, 12, 16, 0.88);
-      --radius-lg: 12px;
-      --radius-md: 9px;
-      --radius-sm: 7px;
+      --shadow-sm: none;
+      --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.48);
+      --header-bg: #15171A;
+      --radius-lg: 6px;
+      --radius-md: 4px;
+      --radius-sm: 3px;
       --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
       --ease-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
     }
     [data-theme="light"] {
-      --bg: #F4F6FA;
-      --bg-subtle: #EDF1F7;
-      --panel: #FFFFFF;
-      --panel-2: #F8FAFC;
-      --panel-hover: #F1F5F9;
-      --border: rgba(15, 23, 42, 0.09);
-      --border-strong: rgba(15, 23, 42, 0.17);
-      --surface-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.92);
-      --text: #0F172A;
-      --text-soft: #334155;
-      --muted: #64748B;
-      --accent: #4F46E5;
-      --accent-soft: rgba(79, 70, 229, 0.10);
-      --accent-2: #059669;
-      --accent-2-soft: rgba(5, 150, 105, 0.10);
-      --accent-3: #D97706;
-      --accent-3-soft: rgba(217, 119, 6, 0.10);
-      --purple: #7C3AED;
-      --purple-soft: rgba(124, 58, 237, 0.10);
+      --bg: #F3F3F0;
+      --bg-subtle: #EAEAE5;
+      --panel: #FAFAF8;
+      --panel-2: #F0F0EC;
+      --panel-hover: #E6E6E0;
+      --border: rgba(18, 20, 23, 0.11);
+      --border-strong: rgba(18, 20, 23, 0.24);
+      --surface-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+      --text: #121417;
+      --text-soft: #3A3F47;
+      --muted: #666D77;
+      --accent: #0F766E;
+      --accent-soft: rgba(15, 118, 110, 0.10);
+      --accent-fg: #FFFFFF;
+      --accent-2: #15803D;
+      --accent-2-soft: rgba(21, 128, 61, 0.10);
+      --accent-3: #B45309;
+      --accent-3-soft: rgba(180, 83, 9, 0.10);
+      --purple: #475569;
+      --purple-soft: rgba(71, 85, 105, 0.10);
       --warn: #B45309;
-      --warn-soft: rgba(180, 83, 9, 0.11);
-      --danger: #E11D48;
-      --danger-soft: rgba(225, 29, 72, 0.09);
-      --checker-a: rgba(15, 23, 42, 0.065);
-      --checker-b: rgba(15, 23, 42, 0.015);
-      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.03);
-      --shadow-md: 0 12px 28px rgba(15, 23, 42, 0.08);
-      --header-bg: rgba(255, 255, 255, 0.90);
+      --warn-soft: rgba(180, 83, 9, 0.10);
+      --danger: #BE123C;
+      --danger-soft: rgba(190, 18, 60, 0.09);
+      --checker-a: rgba(18, 20, 23, 0.06);
+      --checker-b: rgba(18, 20, 23, 0.015);
+      --shadow-sm: none;
+      --shadow-md: 0 10px 26px rgba(18, 20, 23, 0.11);
+      --header-bg: #FAFAF8;
     }
 
     * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: rgba(148, 163, 184, 0.28) transparent; }
@@ -80,10 +83,7 @@
     body {
       margin: 0;
       font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
-      background:
-        radial-gradient(980px 340px at 14% -8%, rgba(91, 124, 250, 0.09), transparent 62%),
-        radial-gradient(820px 300px at 88% -10%, rgba(45, 195, 150, 0.06), transparent 62%),
-        var(--bg);
+      background: var(--bg);
       color: var(--text);
       min-height: 100vh;
       line-height: 1.48;
@@ -108,11 +108,9 @@
       position: sticky;
       top: 0;
       z-index: 30;
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
       background: var(--header-bg);
       border-bottom: 1px solid var(--border);
-      box-shadow: var(--surface-highlight);
+      box-shadow: none;
     }
     .topbar-inner {
       max-width: 1720px;
@@ -126,11 +124,13 @@
     }
     .brand { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 0 1 auto; }
     .logo {
-      width: 32px; height: 32px; border-radius: 9px; flex-shrink: 0;
-      background: linear-gradient(135deg, var(--accent), #38bdf8);
-      box-shadow: 0 4px 12px rgba(91, 124, 250, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      width: 32px; height: 32px; border-radius: 4px; flex-shrink: 0;
+      background: var(--panel-2);
+      border: 1px solid var(--border-strong);
+      box-shadow: none;
       display: grid; place-items: center;
-      font-weight: 800; color: #fff; font-size: 14.5px; letter-spacing: -0.5px;
+      font-family: var(--font-mono);
+      font-weight: 700; color: var(--accent); font-size: 14px; letter-spacing: -0.02em;
     }
     .brand-title {
       display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; white-space: nowrap;
@@ -278,7 +278,7 @@
       position: absolute;
       inset: 0 0 auto 0;
       height: 2px;
-      background: linear-gradient(90deg, var(--step-color, var(--accent)), transparent 82%);
+      background: var(--step-color, var(--accent));
       opacity: 0.78;
     }
     .step-card[data-step="1"] { --step-color: var(--accent); }
@@ -343,7 +343,7 @@
       position: relative;
       overflow: hidden;
       height: 100%; width: 0%;
-      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      background: var(--accent);
       transition: width 0.25s var(--ease-out-quint), background-color 0.2s ease;
       border-radius: 999px;
     }
@@ -1245,7 +1245,7 @@
     }
     .comfy-progress-bar.compact { height: 5px; }
     .comfy-progress-fill {
-      height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), #38bdf8);
+      height: 100%; border-radius: 2px; background: var(--accent);
       transition: width 220ms var(--ease-out-quint);
     }
     .comfy-progress-fill.succeeded { background: #22c55e; }
@@ -1416,9 +1416,7 @@
 
     /* T-20261224-04: Structural Studio Pro / Linear Layout */
     body {
-      background:
-        radial-gradient(880px 320px at 8% -12%, rgba(99, 102, 241, 0.08), transparent 60%),
-        var(--bg);
+      background: var(--bg);
     }
     .app-layout {
       display: grid;
@@ -1447,11 +1445,13 @@
       width: 100%;
     }
     .rail-logo {
-      width: 34px; height: 34px; border-radius: 10px;
-      background: linear-gradient(135deg, var(--accent), #818cf8);
-      box-shadow: 0 4px 14px rgba(99, 102, 241, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+      width: 34px; height: 34px; border-radius: 4px;
+      background: var(--panel-2);
+      border: 1px solid var(--border-strong);
+      box-shadow: none;
       display: grid; place-items: center;
-      font-weight: 850; color: #fff; font-size: 15px; letter-spacing: -0.5px;
+      font-family: var(--font-mono);
+      font-weight: 700; color: var(--accent); font-size: 14.5px; letter-spacing: -0.02em;
       margin-bottom: 6px;
     }
     .rail-nav {
@@ -1775,6 +1775,140 @@
       .action-bar { flex-direction: column; align-items: stretch; }
       .action-status .progress-wrap { max-width: 100%; flex: 1; }
       .toast-stack { bottom: 68px; right: 12px; max-width: calc(100vw - 24px); }
+    }
+
+    /* Technical Split-Screen Studio Refinement (frontend-style-catalog) */
+    .btn-primary {
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+      box-shadow: none;
+      font-weight: 700;
+    }
+    .btn-primary:hover {
+      background: var(--accent);
+      border-color: var(--accent);
+      filter: brightness(1.06);
+    }
+    .btn-accent, .btn-purple, .btn-warn {
+      background: var(--panel-2);
+      border-color: var(--border-strong);
+    }
+    .btn-accent { color: var(--accent-2); }
+    .btn-accent:hover {
+      background: var(--accent-2-soft);
+      border-color: color-mix(in srgb, var(--accent-2) 50%, transparent);
+    }
+    .btn-purple { color: var(--text-soft); }
+    .btn-purple:hover {
+      background: var(--panel-hover);
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+    .btn-warn { color: var(--warn); }
+    .btn-warn:hover {
+      background: var(--warn-soft);
+      border-color: color-mix(in srgb, var(--warn) 50%, transparent);
+    }
+
+    .card, .shot-card, .action-bar, .comfy-banner, .comfy-preview-box, .comfy-mode-tabs {
+      border-radius: var(--radius-lg);
+      box-shadow: none;
+    }
+    .rail-btn, .rail-icon-btn, .control-group, .doctor-capsule, .dirty-pill, .badge, .comfy-mode-btn {
+      border-radius: var(--radius-md);
+    }
+    .comfy-mode-btn.active {
+      background: var(--accent);
+      color: var(--accent-fg);
+      font-weight: 700;
+    }
+    .rail-btn.active::before {
+      left: -6px;
+      top: 6px;
+      bottom: 6px;
+      width: 2px;
+      border-radius: 0;
+      background: var(--accent);
+    }
+    @media (max-width: 768px) {
+      .rail-btn.active::before {
+        left: 16px;
+        right: 16px;
+        top: 0;
+        bottom: auto;
+        width: auto;
+        height: 2px;
+      }
+    }
+    .card-head h2 {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: var(--text);
+    }
+
+    /* Mono technical metadata */
+    .shot-id,
+    .badge,
+    .doctor-capsule,
+    .dirty-pill,
+    .pct-label,
+    .stat-value,
+    .strip-dur,
+    .topbar-sub,
+    #comfyUrlNote,
+    #comfyActiveJobMeta,
+    .rail-badge,
+    .control-label {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+    .badge, .doctor-capsule, .dirty-pill {
+      font-size: 10.5px;
+      letter-spacing: 0.01em;
+    }
+
+    /* Precision viewfinder corner brackets on ComfyUI preview frame */
+    .comfy-preview-box {
+      border: 1px solid var(--border-strong);
+      background-color: var(--bg-subtle);
+      background-image:
+        linear-gradient(var(--accent), var(--accent)),
+        linear-gradient(var(--accent), var(--accent)),
+        linear-gradient(var(--accent), var(--accent)),
+        linear-gradient(var(--accent), var(--accent)),
+        linear-gradient(var(--accent), var(--accent)),
+        linear-gradient(var(--accent), var(--accent)),
+        linear-gradient(var(--accent), var(--accent)),
+        linear-gradient(var(--accent), var(--accent));
+      background-repeat: no-repeat;
+      background-size: 12px 1px, 1px 12px, 12px 1px, 1px 12px, 12px 1px, 1px 12px, 12px 1px, 1px 12px;
+      background-position: 8px 8px, 8px 8px, calc(100% - 8px) 8px, calc(100% - 8px) 8px, 8px calc(100% - 8px), 8px calc(100% - 8px), calc(100% - 8px) calc(100% - 8px), calc(100% - 8px) calc(100% - 8px);
+    }
+
+    .comfy-banner.ok {
+      border-color: color-mix(in srgb, var(--accent-2) 45%, transparent);
+      background: var(--accent-2-soft);
+      color: var(--text);
+    }
+    .comfy-banner.warn {
+      border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+      background: var(--warn-soft);
+      color: var(--text);
+    }
+    .toast {
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-md);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
     }
   </style>
 </head>
