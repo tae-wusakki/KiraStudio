@@ -586,3 +586,5 @@ def test_ws_progress_end_to_end_and_ui_contracts(tmp_path: Path) -> None:
         assert "comfy-progress-bar" in html
         assert 'id="comfyPickFirstBtn"' in html
         assert 'id="comfyPickLastBtn"' in html
+        assert "comfyFirstFrameSelect" not in html
+        assert "comfyLastFrameSelect" not in html

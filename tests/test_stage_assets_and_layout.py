@@ -699,10 +699,11 @@ def test_stage_assets_junction_traversal_and_prop_bind(tmp_path: Path) -> None:
             ).status_code
             == 404
         )
-        # HTML contract includes prop/chibi dropdown binding hooks
+        # HTML contract uses visual picker button (no filename dropdown select)
         html = client.get("/").text
         assert "data-bind-prop=" in html
         assert "data-upload-prop=" in html
+        assert "asset-bind-select" not in html
     finally:
         for lp in created_links:
             _remove_dir_link(lp)

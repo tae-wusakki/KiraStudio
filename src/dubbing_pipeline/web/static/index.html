@@ -6,69 +6,69 @@
   <title>KiraStudio · 漫才配音与舞台控制台</title>
   <style>
     :root {
-      --bg: #090b10;
-      --bg-subtle: #0e121a;
-      --panel: #131822;
-      --panel-2: #19202e;
-      --panel-hover: #212a3b;
-      --border: rgba(148, 163, 184, 0.14);
-      --border-strong: rgba(148, 163, 184, 0.26);
-      --surface-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.045);
-      --text: #eef2f9;
-      --text-soft: #c4cfe0;
-      --muted: #8492ab;
-      --accent: #5b7cfa;
-      --accent-soft: rgba(91, 124, 250, 0.15);
-      --accent-2: #2dc396;
-      --accent-2-soft: rgba(45, 195, 150, 0.14);
-      --accent-3: #f08354;
-      --accent-3-soft: rgba(240, 131, 84, 0.14);
-      --purple: #9d82f6;
-      --purple-soft: rgba(157, 130, 246, 0.14);
-      --warn: #e8b04d;
-      --warn-soft: rgba(232, 176, 77, 0.14);
-      --danger: #eb6674;
-      --danger-soft: rgba(235, 102, 116, 0.14);
-      --checker-a: rgba(255, 255, 255, 0.055);
+      --bg: #0A0C10;
+      --bg-subtle: #0E1117;
+      --panel: #11141B;
+      --panel-2: #161A23;
+      --panel-hover: #1D2230;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --surface-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+      --text: #F1F5F9;
+      --text-soft: #CBD5E1;
+      --muted: #8B97AD;
+      --accent: #6366F1;
+      --accent-soft: rgba(99, 102, 241, 0.15);
+      --accent-2: #10B981;
+      --accent-2-soft: rgba(16, 185, 129, 0.14);
+      --accent-3: #F59E0B;
+      --accent-3-soft: rgba(245, 158, 11, 0.14);
+      --purple: #A78BFA;
+      --purple-soft: rgba(167, 139, 250, 0.14);
+      --warn: #F59E0B;
+      --warn-soft: rgba(245, 158, 11, 0.14);
+      --danger: #F43F5E;
+      --danger-soft: rgba(244, 63, 94, 0.14);
+      --checker-a: rgba(255, 255, 255, 0.06);
       --checker-b: rgba(255, 255, 255, 0.015);
-      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.30), 0 4px 12px rgba(0, 0, 0, 0.18);
-      --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.36);
-      --header-bg: rgba(13, 17, 25, 0.86);
-      --radius-lg: 14px;
-      --radius-md: 10px;
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32), 0 4px 12px rgba(0, 0, 0, 0.16);
+      --shadow-md: 0 12px 30px rgba(0, 0, 0, 0.42);
+      --header-bg: rgba(10, 12, 16, 0.88);
+      --radius-lg: 12px;
+      --radius-md: 9px;
       --radius-sm: 7px;
       --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
       --ease-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
     }
     [data-theme="light"] {
-      --bg: #f4f6fa;
-      --bg-subtle: #ecf0f6;
-      --panel: #ffffff;
-      --panel-2: #f7f9fc;
-      --panel-hover: #eef2f8;
+      --bg: #F4F6FA;
+      --bg-subtle: #EDF1F7;
+      --panel: #FFFFFF;
+      --panel-2: #F8FAFC;
+      --panel-hover: #F1F5F9;
       --border: rgba(15, 23, 42, 0.09);
-      --border-strong: rgba(15, 23, 42, 0.18);
-      --surface-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
-      --text: #111827;
-      --text-soft: #374151;
-      --muted: #64748b;
-      --accent: #3b5bdb;
-      --accent-soft: rgba(59, 91, 219, 0.09);
-      --accent-2: #0f8a66;
-      --accent-2-soft: rgba(15, 138, 102, 0.10);
-      --accent-3: #cf5625;
-      --accent-3-soft: rgba(207, 86, 37, 0.10);
-      --purple: #6d47d9;
-      --purple-soft: rgba(109, 71, 217, 0.10);
-      --warn: #a8680e;
-      --warn-soft: rgba(168, 104, 14, 0.11);
-      --danger: #c63544;
-      --danger-soft: rgba(198, 53, 68, 0.09);
+      --border-strong: rgba(15, 23, 42, 0.17);
+      --surface-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+      --text: #0F172A;
+      --text-soft: #334155;
+      --muted: #64748B;
+      --accent: #4F46E5;
+      --accent-soft: rgba(79, 70, 229, 0.10);
+      --accent-2: #059669;
+      --accent-2-soft: rgba(5, 150, 105, 0.10);
+      --accent-3: #D97706;
+      --accent-3-soft: rgba(217, 119, 6, 0.10);
+      --purple: #7C3AED;
+      --purple-soft: rgba(124, 58, 237, 0.10);
+      --warn: #B45309;
+      --warn-soft: rgba(180, 83, 9, 0.11);
+      --danger: #E11D48;
+      --danger-soft: rgba(225, 29, 72, 0.09);
       --checker-a: rgba(15, 23, 42, 0.065);
       --checker-b: rgba(15, 23, 42, 0.015);
       --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.03);
       --shadow-md: 0 12px 28px rgba(15, 23, 42, 0.08);
-      --header-bg: rgba(255, 255, 255, 0.88);
+      --header-bg: rgba(255, 255, 255, 0.90);
     }
 
     * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: rgba(148, 163, 184, 0.28) transparent; }
@@ -443,7 +443,8 @@
       padding: 8px 10px;
     }
     .stat-label { font-size: 11px; color: var(--muted); display: block; margin-bottom: 2px; }
-    .stat-value { font-size: 12px; font-weight: 700; color: var(--text); word-break: break-all; }
+    .stat-value { font-size: 12px; font-weight: 700; color: var(--text); word-break: break-word; overflow-wrap: anywhere; }
+    .stat-box:first-child .stat-value { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
     /* Character Cast Sidebar */
     .char-search {
@@ -955,7 +956,6 @@
     .inner-tabs { margin-left: 8px; }
     .asset-actions-cell { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .asset-upload-btn { cursor: pointer; display: inline-flex; align-items: center; }
-    .asset-bind-select { max-width: 170px; font-size: 11.5px; padding: 3px 6px; }
     .layout-editor-grid {
       display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; align-items: start;
     }
@@ -1062,7 +1062,7 @@
       margin-bottom: 10px; flex-wrap: wrap;
     }
     .doctor-grid {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px;
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px;
     }
     .doctor-card {
       border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
@@ -1070,8 +1070,8 @@
     }
     .doctor-card.warn { border-color: rgba(245, 158, 11, 0.45); }
     .doctor-card.error { border-color: rgba(239, 68, 68, 0.5); }
-    .doctor-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .doctor-card-title { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; }
+    .doctor-card-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+    .doctor-card-title { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
     .doctor-card-text { font-size: 11.5px; color: var(--text-soft); line-height: 1.45; }
     .doctor-cmd-row {
       display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
@@ -1373,187 +1373,520 @@
       .control-group select { min-width: 0; }
       #scriptSelect, #providerSelect, #edgeVoiceSelect { max-width: calc(100vw - 96px); }
     }
+
+    /* T-20261224-04: Structural Studio Pro / Linear Layout */
+    body {
+      background:
+        radial-gradient(880px 320px at 8% -12%, rgba(99, 102, 241, 0.08), transparent 60%),
+        var(--bg);
+    }
+    .app-layout {
+      display: grid;
+      grid-template-columns: 68px minmax(0, 1fr);
+      min-height: 100vh;
+    }
+    .app-rail {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      z-index: 40;
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 6px;
+      gap: 10px;
+    }
+    .rail-top, .rail-bottom {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+    }
+    .rail-logo {
+      width: 34px; height: 34px; border-radius: 10px;
+      background: linear-gradient(135deg, var(--accent), #818cf8);
+      box-shadow: 0 4px 14px rgba(99, 102, 241, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+      display: grid; place-items: center;
+      font-weight: 850; color: #fff; font-size: 15px; letter-spacing: -0.5px;
+      margin-bottom: 6px;
+    }
+    .rail-nav {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      width: 100%;
+    }
+    .rail-btn {
+      position: relative;
+      width: 56px;
+      padding: 8px 2px 7px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+    }
+    .rail-btn svg { width: 19px; height: 19px; stroke: currentColor; stroke-width: 1.75; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+    .rail-btn:hover { background: var(--panel-2); color: var(--text); border-color: transparent; }
+    .rail-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+    }
+    .rail-btn.active::before {
+      content: "";
+      position: absolute;
+      left: -6px;
+      top: 10px;
+      bottom: 10px;
+      width: 3px;
+      border-radius: 0 3px 3px 0;
+      background: var(--accent);
+    }
+    .rail-badge {
+      position: absolute;
+      top: 2px;
+      right: 2px;
+      min-width: 18px;
+      height: 16px;
+      padding: 0 4px;
+      border-radius: 999px;
+      font-size: 9.5px;
+      font-weight: 750;
+      line-height: 16px;
+      background: var(--danger);
+      color: #fff;
+      font-variant-numeric: tabular-nums;
+    }
+    .rail-icon-btn {
+      width: 36px; height: 36px; padding: 0; border-radius: 9px;
+      background: transparent; border: 1px solid transparent; color: var(--muted);
+      display: grid; place-items: center; font-size: 14px; font-weight: 700;
+    }
+    .rail-icon-btn:hover { background: var(--panel-2); color: var(--text); border-color: var(--border); }
+
+    .app-main { min-width: 0; display: flex; flex-direction: column; }
+
+    /* Slim 52px Topbar */
+    .topbar {
+      height: 52px;
+      display: flex;
+      align-items: center;
+      background: var(--header-bg);
+      border-bottom: 1px solid var(--border);
+      box-shadow: none;
+    }
+    .topbar-inner {
+      width: 100%;
+      max-width: 1760px;
+      padding: 0 18px;
+      height: 52px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .topbar-left, .topbar-right {
+      display: flex; align-items: center; gap: 8px; min-width: 0;
+    }
+    .topbar-left h1 {
+      margin: 0; font-size: 14px; font-weight: 750; letter-spacing: -0.01em; white-space: nowrap;
+    }
+    .topbar-sep { width: 1px; height: 18px; background: var(--border-strong); flex-shrink: 0; }
+    .topbar-sub {
+      color: var(--muted); font-size: 11px; max-width: 190px; margin-left: 4px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    #scriptSelect { max-width: 196px; }
+    #providerSelect { max-width: 178px; }
+
+    .doctor-capsule {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--panel-2); color: var(--text-soft);
+      font-size: 11.5px; font-weight: 650;
+      font-variant-numeric: tabular-nums;
+    }
+    .doctor-capsule:hover { border-color: var(--border-strong); color: var(--text); }
+
+    /* Compact Shell & Single-Row Action Bar (≤ 44px) */
+    .shell {
+      max-width: 1760px;
+      width: 100%;
+      padding: 10px 18px 36px;
+      gap: 10px;
+    }
+    .action-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 40px;
+      padding: 5px 10px;
+      border-radius: var(--radius-md);
+      background: var(--panel);
+      border: 1px solid var(--border);
+      box-shadow: var(--surface-highlight);
+    }
+    .action-bar.active {
+      border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    }
+    .action-bar.failed {
+      border-color: color-mix(in srgb, var(--danger) 48%, transparent);
+    }
+    .action-group {
+      display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; flex-shrink: 0;
+    }
+    .action-bar-btn {
+      padding: 4.5px 10px; font-size: 11.5px; font-weight: 650; gap: 5px;
+    }
+    .action-bar-btn svg {
+      width: 13px; height: 13px; stroke: currentColor; stroke-width: 2; fill: none;
+      stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0;
+    }
+    .action-mini-stat {
+      font-size: 11px; color: var(--muted); white-space: nowrap;
+      padding-left: 6px; border-left: 1px solid var(--border);
+      font-variant-numeric: tabular-nums;
+    }
+    .action-status {
+      display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; justify-content: flex-end;
+    }
+    .action-status .job-stage { font-size: 11.5px; font-weight: 650; }
+    .action-status .job-detail-inline { font-size: 11.5px; max-width: 260px; }
+    .action-status .progress-wrap { min-width: 108px; max-width: 148px; }
+    .log-popover-wrap { position: relative; }
+    .log-toggle-btn {
+      padding: 3.5px 8px; font-size: 11px; color: var(--muted);
+    }
+    .job-logs-drawer {
+      margin: 0; padding: 8px 12px;
+      border-radius: var(--radius-md);
+      background: var(--panel); border: 1px solid var(--border);
+      font-size: 12px; color: var(--muted);
+    }
+    .job-logs-drawer[hidden] { display: none; }
+    .job-logs-drawer pre {
+      margin: 6px 0 0; padding: 8px 10px; border-radius: var(--radius-sm);
+      background: var(--bg-subtle); border: 1px solid var(--border);
+      max-height: 150px; overflow: auto; white-space: pre-wrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px; color: var(--text-soft);
+    }
+    .onboarding-strip {
+      margin-bottom: 0; padding: 6px 12px; border-radius: var(--radius-md);
+      background: var(--panel); border: 1px solid var(--border);
+    }
+    .onboarding-steps { font-size: 11.5px; gap: 8px; }
+    .onboarding-idx { width: 16px; height: 16px; font-size: 10px; }
+    .doctor-panel { margin-bottom: 0; }
+    .edge-banner { margin-bottom: 0; }
+
+    /* Redesigned Workspace & Timeline Shot Cards */
+    .workspace { grid-template-columns: 248px minmax(0, 1fr) 310px; gap: 12px; }
+    aside { top: 64px; gap: 10px; }
+    .card { padding: 12px 14px; border-radius: var(--radius-lg); }
+    .shot-list { gap: 10px; }
+    .shot-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--char-accent, var(--accent));
+      border-radius: var(--radius-lg);
+      padding: 10px 14px 10px 13px;
+      box-shadow: var(--surface-highlight);
+    }
+    .shot-card:hover {
+      background: var(--panel-2);
+      border-color: var(--border-strong);
+      border-left-color: var(--char-accent, var(--accent));
+      box-shadow: var(--surface-highlight), var(--shadow-sm);
+    }
+    .shot-top {
+      margin-bottom: 7px; gap: 6px; padding-bottom: 7px;
+      border-bottom: 1px solid var(--border);
+    }
+    .shot-fields { gap: 5px; }
+    .shot-top select {
+      border: 1px solid transparent; background: var(--bg-subtle);
+      padding: 3px 6px; font-size: 11.5px; font-weight: 600; border-radius: 6px;
+    }
+    .shot-top select:hover { border-color: var(--border-strong); }
+    .shot-id {
+      font-size: 11px; padding: 2px 7px; border-radius: 6px;
+    }
+    .shot-card textarea {
+      min-height: 50px; padding: 8px 10px; font-size: 13.5px;
+      margin-bottom: 7px; border-radius: 8px;
+      background: var(--bg-subtle); border: 1px solid var(--border);
+    }
+    .voice-tuning { margin: 0 0 7px; padding: 4px 9px; border-radius: 8px; }
+    .shot-bottom { padding-top: 6px; border-top: 1px dashed var(--border); }
+    .shot-top-actions { display: inline-flex; align-items: center; gap: 4px; flex-wrap: nowrap; }
+
+    /* Visual Image Picker Slot Cards (replaces filename <select>) */
+    .comfy-slot-empty {
+      width: 100%;
+      padding: 14px 12px;
+      border: 1px dashed var(--border-strong);
+      border-radius: 10px;
+      background: var(--bg-subtle);
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+    }
+    .comfy-slot-empty:hover {
+      border-color: var(--accent);
+      color: var(--text);
+      background: var(--accent-soft);
+    }
+    .comfy-slot-empty svg {
+      width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.9; fill: none;
+    }
+    .comfy-slot-filled {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      background: var(--bg-subtle);
+    }
+    .comfy-slot-thumb {
+      width: 56px; height: 56px; object-fit: cover; border-radius: 7px;
+      border: 1px solid var(--border); flex-shrink: 0; cursor: pointer;
+      background-color: var(--panel-2);
+      background-image:
+        linear-gradient(45deg, var(--checker-a) 25%, transparent 25%),
+        linear-gradient(-45deg, var(--checker-a) 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, var(--checker-a) 75%),
+        linear-gradient(-45deg, transparent 75%, var(--checker-a) 75%);
+      background-size: 10px 10px;
+      background-position: 0 0, 0 5px, 5px -5px, -5px 0;
+    }
+    .comfy-slot-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+    .comfy-slot-name {
+      font-size: 12.5px; font-weight: 650; color: var(--text);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .comfy-slot-actions { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }
+
+    @media (max-width: 1280px) {
+      .topbar-sub { display: none; }
+      .action-status .job-detail-inline { max-width: 150px; }
+    }
+    @media (max-width: 1080px) {
+      .workspace { grid-template-columns: 236px minmax(0, 1fr); }
+      .audio-aside { grid-column: 1 / -1; position: static; }
+      .action-bar { flex-wrap: wrap; }
+      .action-group { flex-wrap: wrap; }
+      .action-status { justify-content: flex-start; width: 100%; }
+    }
+    @media (max-width: 768px) {
+      .app-layout { grid-template-columns: 1fr; }
+      .app-rail {
+        position: fixed;
+        top: auto;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        width: 100%;
+        height: 58px;
+        flex-direction: row;
+        justify-content: space-between;
+        padding: 4px 10px;
+        border-right: none;
+        border-top: 1px solid var(--border);
+        background: var(--header-bg);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+      }
+      .rail-top { flex-direction: row; width: auto; flex: 1; justify-content: space-around; gap: 2px; }
+      .rail-logo { display: none; }
+      .rail-nav { flex-direction: row; width: auto; gap: 4px; }
+      .rail-btn { width: auto; min-width: 58px; padding: 5px 8px; gap: 2px; }
+      .rail-btn.active::before { left: 12px; right: 12px; top: -4px; bottom: auto; width: auto; height: 2.5px; border-radius: 0 0 3px 3px; }
+      .rail-bottom { flex-direction: row; width: auto; gap: 2px; }
+      .app-main { padding-bottom: 66px; }
+      .topbar { height: auto; min-height: 48px; }
+      .topbar-inner { height: auto; padding: 7px 12px; flex-wrap: wrap; gap: 6px; }
+      .topbar-left, .topbar-right { flex-wrap: wrap; max-width: 100%; }
+      .topbar-sep { display: none; }
+      #scriptSelect, #providerSelect, #edgeVoiceSelect { max-width: calc(100vw - 120px); }
+      .workspace { grid-template-columns: 1fr; }
+      aside { position: static; }
+      .shell { padding: 8px 12px 24px; }
+      .shot-top { flex-wrap: wrap; }
+      .shot-top-actions { flex-wrap: wrap; }
+      .action-bar { flex-direction: column; align-items: stretch; }
+      .action-status .progress-wrap { max-width: 100%; flex: 1; }
+      .toast-stack { bottom: 68px; right: 12px; max-width: calc(100vw - 24px); }
+    }
   </style>
 </head>
 <body>
-  <!-- Layer 1: Compact Global Header -->
-  <header class="topbar">
-    <div class="topbar-inner">
-      <div class="brand">
-        <div class="logo">K</div>
-        <div>
-          <div class="brand-title">
-            <h1>KiraStudio Web Console</h1>
-            <span class="dirty-pill" id="dirtyPill"><span class="dirty-dot"></span><span id="dirtyText">已同步</span></span>
-          </div>
-          <small id="subtitle">正在加载素材包与剧本…</small>
-        </div>
-      </div>
-
-      <div class="global-controls">
-        <div class="doctor-lights" id="doctorLights" aria-label="环境诊断状态灯">
-          <button type="button" class="doctor-pill" data-doc-key="tts_engine" title="点击展开环境诊断"><span class="doctor-dot" id="dot_tts_engine"></span><span>配音</span></button>
-          <button type="button" class="doctor-pill" data-doc-key="live2d_assets" title="点击展开环境诊断"><span class="doctor-dot" id="dot_live2d_assets"></span><span>Live2D</span></button>
-          <button type="button" class="doctor-pill" data-doc-key="ffmpeg" title="点击展开环境诊断"><span class="doctor-dot" id="dot_ffmpeg"></span><span>FFmpeg</span></button>
-          <button type="button" class="doctor-pill" data-doc-key="remotion" title="点击展开环境诊断"><span class="doctor-dot" id="dot_remotion"></span><span>Remotion</span></button>
-          <button type="button" class="doctor-pill" data-doc-key="comfyui" title="点击展开环境诊断"><span class="doctor-dot" id="dot_comfyui"></span><span>ComfyUI</span></button>
-        </div>
-        <nav class="page-tabs" aria-label="工作台视图切换">
-          <button type="button" class="page-tab active" id="tabStudioBtn">配音抽卡</button>
-          <button type="button" class="page-tab" id="tabAssetsBtn">舞台素材 <span class="badge red tab-badge" id="assetsMissingBadge" style="display:none;">缺 0</span></button>
-          <button type="button" class="page-tab" id="tabComfyBtn">AI 生图/视频</button>
+  <div class="app-layout">
+    <!-- Left Minimal App Rail (68px desktop, bottom bar mobile) -->
+    <aside class="app-rail" aria-label="主工作区导航">
+      <div class="rail-top">
+        <div class="rail-logo" title="KiraStudio Web Console">K</div>
+        <nav class="rail-nav" aria-label="工作台视图切换">
+          <button type="button" class="rail-btn active" id="tabStudioBtn" title="配音与分镜工作台 (Alt+1)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+            <span>配音</span>
+          </button>
+          <button type="button" class="rail-btn" id="tabAssetsBtn" title="舞台素材与摆位 (Alt+2)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 15l5-5 4 4 3-3 6 6"/><circle cx="8.5" cy="8.5" r="1.5"/></svg>
+            <span>舞台</span>
+            <span class="rail-badge" id="assetsMissingBadge" style="display:none;">0</span>
+          </button>
+          <button type="button" class="rail-btn" id="tabComfyBtn" title="AI 生图 / 视频工作室 (Alt+3)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.8L20 10.7l-5.2 3.8L16.7 20 12 16.5 7.3 20l1.9-5.5L4 10.7l6.1-1.9L12 3z"/></svg>
+            <span>AI 生图</span>
+          </button>
         </nav>
-        <div class="control-group">
-          <span class="control-label">剧本</span>
-          <select id="scriptSelect" title="选择剧本"></select>
-        </div>
-        <div class="control-group">
-          <span class="control-label">配音引擎</span>
-          <select id="providerSelect" title="选择配音引擎">
-            <option value="gpt_sovits">gpt_sovits（本地角色克隆 AI）</option>
-            <option value="edge_tts">edge_tts（免费在线通用语音）</option>
-          </select>
-        </div>
-        <div class="control-group" id="edgeVoiceWrap" style="display:none;">
-          <span class="control-label">音色</span>
-          <select id="edgeVoiceSelect" title="选择 Edge TTS 通用音色"></select>
-        </div>
-        <button id="onboardingHelpBtn" type="button" class="btn-ghost btn-sm help-icon-btn" title="显示 4 步入门引导">?</button>
-        <button id="themeBtn" class="btn-ghost btn-sm" title="切换深浅主题">☀ 浅色</button>
       </div>
-    </div>
-  </header>
+      <div class="rail-bottom">
+        <button id="onboardingHelpBtn" type="button" class="rail-icon-btn" title="显示新手引导">?</button>
+        <button id="themeBtn" type="button" class="rail-icon-btn" title="切换深浅主题">☀</button>
+      </div>
+    </aside>
 
-  <div class="shell">
-    <section class="doctor-panel" id="doctorPanel" aria-label="环境诊断详情">
-      <div class="doctor-panel-head">
-        <div>
-          <strong style="font-size:13px;">环境诊断（Doctor）</strong>
-          <span class="meta-note" id="doctorSummaryText" style="margin-left:8px;">正在探测本地环境…</span>
-        </div>
-        <div style="display:flex;gap:6px;">
-          <button type="button" class="btn-ghost btn-sm" id="doctorRefreshBtn">重新检测</button>
-          <button type="button" class="btn-ghost btn-sm" id="doctorCloseBtn">收起</button>
-        </div>
-      </div>
-      <div class="doctor-grid" id="doctorGrid"></div>
-    </section>
-
-    <div class="edge-banner" id="edgeTtsBanner" role="status">
-      <div>
-        <strong>当前为 Edge TTS 免费在线通用语音（需联网，非本地角色克隆 AI）</strong>
-        <div class="meta-note">适合零门槛快速试听与写台本；如需角色克隆音色，请启动本地 GPT-SoVITS（127.0.0.1:9880）后切回。</div>
-      </div>
-      <button type="button" class="btn-ghost btn-sm" id="switchLocalGptBtn">切回本地 GPT-SoVITS</button>
-    </div>
-
-    <section class="onboarding-strip" id="onboardingStrip" aria-label="新手 4 步入门引导">
-      <div class="onboarding-steps">
-        <span class="onboarding-step"><span class="onboarding-idx">1</span>检查顶栏状态灯</span>
-        <span class="meta-note">→</span>
-        <span class="onboarding-step"><span class="onboarding-idx">2</span>选择或编辑台本</span>
-        <span class="meta-note">→</span>
-        <span class="onboarding-step"><span class="onboarding-idx">3</span>选择配音引擎并试听抽卡</span>
-        <span class="meta-note">→</span>
-        <span class="onboarding-step"><span class="onboarding-idx">4</span>在「舞台素材」核对资源、调摆位并合成</span>
-      </div>
-      <div class="onboarding-actions">
-        <button type="button" class="btn-ghost btn-sm" id="onboardingCollapseBtn">收起</button>
-        <button type="button" class="btn-ghost btn-sm" id="onboardingDismissBtn">不再显示</button>
-      </div>
-    </section>
-
-    <!-- Layer 2: Progressive 4-Step Pipeline -->
-    <section class="pipeline-bar" aria-label="四步制片流水线">
-      <div class="step-card" data-step="1">
-        <div>
-          <div class="step-top">
-            <div class="step-title-wrap">
-              <span class="step-num">01</span>
-              <span class="step-title">剧本与分镜编排</span>
+    <div class="app-main">
+      <!-- Slim 52px Single-Line Topbar -->
+      <header class="topbar">
+        <div class="topbar-inner">
+          <div class="topbar-left">
+            <h1>KiraStudio</h1>
+            <span class="topbar-sep" aria-hidden="true"></span>
+            <div class="control-group">
+              <span class="control-label">剧本</span>
+              <select id="scriptSelect" title="选择剧本"></select>
             </div>
-            <span class="badge" id="step1Badge">编辑中</span>
+            <span class="dirty-pill" id="dirtyPill"><span class="dirty-dot"></span><span id="dirtyText">已同步</span></span>
+            <button id="saveBtn" type="button" class="btn-primary btn-sm" title="保存剧本 (Ctrl+S)">保存</button>
+            <small class="topbar-sub" id="subtitle">正在加载…</small>
           </div>
-          <p class="step-desc" style="margin-top:6px;">修改台词、角色、情绪与停顿，支持单句试听抽卡。</p>
-        </div>
-        <div class="step-foot">
-          <span class="step-stat" id="step1Stat">0 镜</span>
-          <button id="saveBtn" class="btn-primary btn-sm">保存剧本</button>
-        </div>
-      </div>
 
-      <div class="step-card" data-step="2">
-        <div>
-          <div class="step-top">
-            <div class="step-title-wrap">
-              <span class="step-num">02</span>
-              <span class="step-title">全集配音与时间轴</span>
+          <div class="topbar-right">
+            <div class="control-group">
+              <span class="control-label">引擎</span>
+              <select id="providerSelect" title="选择配音引擎">
+                <option value="gpt_sovits">GPT-SoVITS · 本地克隆</option>
+                <option value="edge_tts">Edge TTS · 在线通用</option>
+              </select>
             </div>
-            <span class="badge neutral" id="step2Badge">待合成</span>
-          </div>
-          <p class="step-desc" style="margin-top:6px;">按角色热切底模生成全集音频、30fps 口型与 manifest。</p>
-        </div>
-        <div class="step-foot">
-          <span class="step-stat" id="step2Stat">0 / 0 已配音</span>
-          <button id="runBtn" class="btn-accent btn-sm">一键运行全集</button>
-        </div>
-      </div>
-
-      <div class="step-card" data-step="3">
-        <div>
-          <div class="step-top">
-            <div class="step-title-wrap">
-              <span class="step-num">03</span>
-              <span class="step-title">舞台预览渲染</span>
+            <div class="control-group" id="edgeVoiceWrap" style="display:none;">
+              <span class="control-label">音色</span>
+              <select id="edgeVoiceSelect" title="选择 Edge TTS 通用音色"></select>
             </div>
-            <span class="badge neutral" id="step3Badge">未生成</span>
+            <button type="button" class="doctor-capsule" id="doctorLights" aria-label="环境诊断状态" title="点击展开 5 项环境诊断">
+              <span class="doctor-dot warn" id="doctorOverallDot"></span>
+              <span id="doctorCapsuleText">环境检测中</span>
+            </button>
           </div>
-          <p class="step-desc" style="margin-top:6px;">调用 Remotion 合成舞台预览视频并在下方直接审片。</p>
         </div>
-        <div class="step-foot">
-          <span class="step-stat" id="step3Stat">Remotion</span>
-          <button id="renderBtn" class="btn-purple btn-sm" title="使用 Remotion 渲染预览视频">出预览视频</button>
-        </div>
-      </div>
+      </header>
 
-      <div class="step-card" data-step="4">
-        <div>
-          <div class="step-top">
-            <div class="step-title-wrap">
-              <span class="step-num">04</span>
-              <span class="step-title">达芬奇无损铺轨</span>
+      <div class="shell">
+        <section class="doctor-panel" id="doctorPanel" aria-label="环境诊断详情">
+          <div class="doctor-panel-head">
+            <div>
+              <strong style="font-size:13px;">环境诊断（Doctor）</strong>
+              <span class="meta-note" id="doctorSummaryText" style="margin-left:8px;">正在探测本地环境…</span>
             </div>
-            <span class="badge neutral" id="step4Badge">可导出</span>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="btn-ghost btn-sm" id="doctorRefreshBtn">重新检测</button>
+              <button type="button" class="btn-ghost btn-sm" id="doctorCloseBtn">收起</button>
+            </div>
           </div>
-          <p class="step-desc" style="margin-top:6px;">打包 edit_bundle 并尝试 1:1 自动导入 DaVinci Resolve。</p>
-        </div>
-        <div class="step-foot">
-          <span class="step-stat" id="step4Stat">ProRes / 多轨</span>
-          <button id="resolveBtn" class="btn-resolve btn-sm" title="导出 edit_bundle 并尝试导入 DaVinci Resolve">导出/铺进达芬奇</button>
-        </div>
-      </div>
-    </section>
+          <div class="doctor-grid" id="doctorGrid">
+            <span class="meta-note" style="display:inline-flex;align-items:center;gap:6px;"><span class="doctor-dot" id="dot_tts_engine"></span>配音</span>
+            <span class="meta-note" style="display:inline-flex;align-items:center;gap:6px;"><span class="doctor-dot" id="dot_live2d_assets"></span>Live2D</span>
+            <span class="meta-note" style="display:inline-flex;align-items:center;gap:6px;"><span class="doctor-dot" id="dot_ffmpeg"></span>FFmpeg</span>
+            <span class="meta-note" style="display:inline-flex;align-items:center;gap:6px;"><span class="doctor-dot" id="dot_remotion"></span>Remotion</span>
+            <span class="meta-note" style="display:inline-flex;align-items:center;gap:6px;"><span class="doctor-dot" id="dot_comfyui"></span>ComfyUI</span>
+          </div>
+        </section>
 
-    <!-- Layer 3: Compact Real-Time Job Progress Strip -->
-    <section class="job-strip" id="jobStrip">
-      <div class="job-row">
-        <div class="job-meta-left">
-          <span class="badge green" id="healthBadge">就绪</span>
-          <span class="job-stage" id="stageText">工作台就绪</span>
-          <span class="job-detail-inline" id="statusText">等待操作</span>
-        </div>
-        <div class="progress-wrap">
-          <div class="progress-track">
-            <div class="progress-fill" id="progressFill"></div>
+        <div class="edge-banner" id="edgeTtsBanner" role="status">
+          <div>
+            <strong>当前为 Edge TTS 免费在线通用语音（需联网，非本地角色克隆 AI）</strong>
+            <div class="meta-note">适合零门槛快速试听与写台本；如需角色克隆音色，请启动本地 GPT-SoVITS（127.0.0.1:9880）后切回。</div>
           </div>
-          <span class="pct-label" id="pctText">0%</span>
+          <button type="button" class="btn-ghost btn-sm" id="switchLocalGptBtn">切回本地 GPT-SoVITS</button>
         </div>
-      </div>
-      <details class="job-logs" id="logDetails">
-        <summary>查看实时任务日志</summary>
-        <pre id="jobLogs">暂无日志</pre>
-      </details>
-    </section>
+
+        <section class="onboarding-strip" id="onboardingStrip" aria-label="新手 4 步入门引导">
+          <div class="onboarding-steps">
+            <span class="onboarding-step"><span class="onboarding-idx">1</span>点右上角「环境」体检</span>
+            <span class="meta-note">→</span>
+            <span class="onboarding-step"><span class="onboarding-idx">2</span>选台本编排分镜</span>
+            <span class="meta-note">→</span>
+            <span class="onboarding-step"><span class="onboarding-idx">3</span>单句试听抽卡</span>
+            <span class="meta-note">→</span>
+            <span class="onboarding-step"><span class="onboarding-idx">4</span>左侧切「舞台」/「AI 生图」并合成</span>
+          </div>
+          <div class="onboarding-actions">
+            <button type="button" class="btn-ghost btn-sm" id="onboardingCollapseBtn">收起</button>
+            <button type="button" class="btn-ghost btn-sm" id="onboardingDismissBtn">不再显示</button>
+          </div>
+        </section>
+
+        <!-- Compact Single-Row Action Toolbar + Inline Job Status (replaces 4 large cards) -->
+        <section class="action-bar" id="jobStrip" aria-label="制片操作工具栏与任务进度">
+          <div class="action-group">
+            <button id="runBtn" type="button" class="btn-accent btn-sm action-bar-btn" title="按角色热切底模生成全集音频、30fps 口型与 manifest">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+              <span>一键运行全集</span>
+            </button>
+            <button id="renderBtn" type="button" class="btn-purple btn-sm action-bar-btn" title="使用 Remotion 渲染预览视频">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><polygon points="10 9 15 12 10 15 10 9"/></svg>
+              <span>出预览视频</span>
+            </button>
+            <button id="resolveBtn" type="button" class="btn-resolve btn-sm action-bar-btn" title="导出 edit_bundle 并尝试导入 DaVinci Resolve">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>导出/铺进达芬奇</span>
+            </button>
+            <span class="action-mini-stat" id="pipelineMiniStat">0/0 已配音</span>
+          </div>
+          <div class="action-status">
+            <span class="badge green" id="healthBadge">就绪</span>
+            <span class="job-stage" id="stageText">工作台就绪</span>
+            <span class="job-detail-inline" id="statusText">等待操作</span>
+            <div class="progress-wrap">
+              <div class="progress-track">
+                <div class="progress-fill" id="progressFill"></div>
+              </div>
+              <span class="pct-label" id="pctText">0%</span>
+            </div>
+            <button type="button" class="btn-ghost btn-sm log-toggle-btn" id="toggleLogsBtn" title="展开/收起实时任务日志">日志</button>
+          </div>
+        </section>
+        <details class="job-logs-drawer" id="logDetails" hidden>
+          <summary>实时任务日志</summary>
+          <pre id="jobLogs">暂无日志</pre>
+        </details>
 
     <!-- Layer 4: Main 2-Column Studio Workspace -->
     <main class="workspace" id="pageStudio">
@@ -1569,21 +1902,21 @@
               <div class="pack-proj" id="projectId">-</div>
             </div>
           </div>
-          <div class="stat-grid">
-            <div class="stat-box">
+          <div class="stat-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
+            <div class="stat-box" style="grid-column: 1 / -1;">
               <span class="stat-label">舞台模板</span>
               <span class="stat-value" id="templateName">split_stage_9x16</span>
             </div>
             <div class="stat-box">
-              <span class="stat-label">画面比例</span>
+              <span class="stat-label">比例</span>
               <span class="stat-value" id="aspectRatio">9:16</span>
             </div>
             <div class="stat-box">
-              <span class="stat-label">镜头总数</span>
+              <span class="stat-label">镜数</span>
               <span class="stat-value" id="shotCount">0</span>
             </div>
             <div class="stat-box">
-              <span class="stat-label">总停顿估算</span>
+              <span class="stat-label">停顿</span>
               <span class="stat-value" id="pauseSum">0.0s</span>
             </div>
           </div>
@@ -1855,20 +2188,24 @@
 
             <div class="comfy-field" id="comfyFirstFrameWrap" style="display:none;">
               <span id="comfyFirstFrameLabel">参考图 / 首帧（来自素材库）</span>
-              <div class="comfy-select-row">
-                <select id="comfyFirstFrameSelect"><option value="">无（仅从素材库选择）</option></select>
-                <button type="button" class="btn-ghost btn-sm" id="comfyPickFirstBtn" style="flex-shrink:0;">浏览选图</button>
+              <input type="hidden" id="comfyFirstFrameInput" value="" />
+              <div id="comfyFirstSlot">
+                <button type="button" class="comfy-slot-empty" id="comfyPickFirstBtn">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+                  <span>+ 从素材库浏览选图</span>
+                </button>
               </div>
-              <div id="comfyFirstPreview" class="comfy-ref-preview" style="display:none;"></div>
             </div>
 
             <div class="comfy-field" id="comfyLastFrameWrap" style="display:none;">
               <span>尾帧（可选 · 仅 H3 I2V）</span>
-              <div class="comfy-select-row">
-                <select id="comfyLastFrameSelect"><option value="">不指定尾帧</option></select>
-                <button type="button" class="btn-ghost btn-sm" id="comfyPickLastBtn" style="flex-shrink:0;">浏览选图</button>
+              <input type="hidden" id="comfyLastFrameInput" value="" />
+              <div id="comfyLastSlot">
+                <button type="button" class="comfy-slot-empty" id="comfyPickLastBtn">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+                  <span>+ 从素材库选择尾帧（可选）</span>
+                </button>
               </div>
-              <div id="comfyLastPreview" class="comfy-ref-preview" style="display:none;"></div>
             </div>
 
             <label class="comfy-field">
@@ -1979,6 +2316,8 @@
         </section>
       </div>
     </main>
+    </div>
+  </div>
   </div>
 
   <!-- Live2D Preview Drawer (preview & backfill only, no browser video export) -->
@@ -2168,28 +2507,32 @@
     function setDirty(isDirty) {
       state.dirty = Boolean(isDirty);
       const pill = $("dirtyPill");
-      pill.className = "dirty-pill" + (state.dirty ? " dirty" : "");
-      $("dirtyText").textContent = state.dirty ? "未保存修改" : "已同步";
-      $("step1Badge").textContent = state.dirty ? "待保存" : "已同步";
-      $("step1Badge").className = "badge " + (state.dirty ? "warn" : "green");
+      if (pill) pill.className = "dirty-pill" + (state.dirty ? " dirty" : "");
+      if ($("dirtyText")) $("dirtyText").textContent = state.dirty ? "未保存" : "已同步";
     }
 
     function setProgress(pct, stage, detail, badgeMode = "green", logs = null) {
       const clamped = Math.max(0, Math.min(100, Number(pct || 0)));
-      $("progressFill").style.width = `${clamped}%`;
-      $("progressFill").className = "progress-fill" + (badgeMode === "danger" ? " failed" : "");
-      $("pctText").textContent = `${clamped.toFixed(0)}%`;
-      $("stageText").textContent = stage;
-      $("statusText").textContent = detail;
+      if ($("progressFill")) {
+        $("progressFill").style.width = `${clamped}%`;
+        $("progressFill").className = "progress-fill" + (badgeMode === "danger" ? " failed" : "");
+      }
+      if ($("pctText")) $("pctText").textContent = `${clamped.toFixed(0)}%`;
+      if ($("stageText")) $("stageText").textContent = stage;
+      if ($("statusText")) $("statusText").textContent = detail;
 
       const strip = $("jobStrip");
-      strip.className = "job-strip" + (badgeMode === "warn" ? " active" : badgeMode === "danger" ? " failed" : "");
+      if (strip) {
+        strip.className = "action-bar" + (badgeMode === "warn" ? " active" : badgeMode === "danger" ? " failed" : "");
+      }
 
       const badge = $("healthBadge");
-      badge.textContent = badgeMode === "danger" ? "失败" : badgeMode === "warn" ? "运行中" : "就绪";
-      badge.className = "badge " + badgeMode;
+      if (badge) {
+        badge.textContent = badgeMode === "danger" ? "失败" : badgeMode === "warn" ? "运行中" : "就绪";
+        badge.className = "badge " + badgeMode;
+      }
 
-      if (Array.isArray(logs)) {
+      if (Array.isArray(logs) && $("jobLogs")) {
         $("jobLogs").textContent = logs.length ? logs.join("\n") : "暂无日志";
       }
     }
@@ -2212,22 +2555,16 @@
       const readyAudio = shots.filter((s) => Boolean(s.audio_url)).length;
       const pauseSum = shots.reduce((acc, s) => acc + Number(s.pause_after ?? 0.35), 0);
 
-      $("shotCount").textContent = String(total);
-      $("pauseSum").textContent = `${pauseSum.toFixed(1)}s`;
-      $("step1Stat").textContent = `共 ${total} 镜`;
-      $("step2Stat").textContent = `${readyAudio} / ${total} 已配音`;
-      $("audioReadyPill").textContent = `已配音 ${readyAudio} / ${total}`;
-      $("audioReadyPill").className = "badge " + (total > 0 && readyAudio === total ? "green" : "neutral");
-
-      $("step2Badge").textContent = state.manifestExists ? "manifest 就绪" : readyAudio > 0 ? "部分试听" : "待合成";
-      $("step2Badge").className = "badge " + (state.manifestExists ? "green" : readyAudio > 0 ? "warn" : "neutral");
-
-      $("step3Badge").textContent = state.previewVideoUrl ? "可审片" : "未生成";
-      $("step3Badge").className = "badge " + (state.previewVideoUrl ? "purple" : "neutral");
-      $("step3Stat").textContent = state.previewVideoUrl ? "已输出 MP4" : "等待渲染";
-
-      $("step4Badge").textContent = state.manifestExists ? "可一键导入" : "需先跑全集";
-      $("step4Badge").className = "badge " + (state.manifestExists ? "green" : "neutral");
+      if ($("shotCount")) $("shotCount").textContent = String(total);
+      if ($("pauseSum")) $("pauseSum").textContent = `${pauseSum.toFixed(1)}s`;
+      if ($("pipelineMiniStat")) {
+        const suffix = state.previewVideoUrl ? " · 可审片" : (state.manifestExists ? " · manifest 就绪" : "");
+        $("pipelineMiniStat").textContent = `${readyAudio}/${total} 已配音${suffix}`;
+      }
+      if ($("audioReadyPill")) {
+        $("audioReadyPill").textContent = `已配音 ${readyAudio} / ${total}`;
+        $("audioReadyPill").className = "badge " + (total > 0 && readyAudio === total ? "green" : "neutral");
+      }
     }
 
     function renderCharacterList() {
@@ -2341,7 +2678,8 @@
 
     async function pollJob(jobId, kind = "") {
       if (state.pollTimer) clearInterval(state.pollTimer);
-      $("logDetails").open = true;
+      const ld = $("logDetails");
+      if (ld) { ld.removeAttribute("hidden"); ld.open = true; }
       const tick = async () => {
         try {
           const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
@@ -2422,10 +2760,16 @@
         if (summaryEl) {
           summaryEl.textContent = `${okCount}/${checks.length} 项就绪` + (data.status === "ok" ? "" : "（点击卡片按提示修复）");
         }
-        checks.forEach((c) => {
-          const dot = $(`dot_${c.key}`);
-          if (dot) dot.className = `doctor-dot ${c.status}`;
-        });
+        const overallDot = $("doctorOverallDot");
+        if (overallDot) {
+          const hasErr = checks.some((c) => c.status === "error");
+          const overallCls = hasErr ? "error" : (okCount === checks.length && checks.length > 0 ? "ok" : "warn");
+          overallDot.className = `doctor-dot ${overallCls}`;
+        }
+        const capsuleText = $("doctorCapsuleText");
+        if (capsuleText) {
+          capsuleText.textContent = `环境 ${okCount}/${checks.length}`;
+        }
         const grid = $("doctorGrid");
         if (grid) {
           const badgeMap = { ok: ["green", "正常"], warn: ["warn", "提示"], error: ["red", "待处理"] };
@@ -2446,7 +2790,7 @@
               return `
                 <article class="doctor-card ${escapeHtml(c.status)}">
                   <div class="doctor-card-top">
-                    <span class="doctor-card-title"><span class="doctor-dot ${escapeHtml(c.status)}"></span>${escapeHtml(c.label)}</span>
+                    <span class="doctor-card-title"><span class="doctor-dot ${escapeHtml(c.status)}" id="dot_${escapeHtml(c.key)}"></span>${escapeHtml(c.label)}</span>
                     <span class="badge ${bCls}">${bTxt} · ${escapeHtml(c.summary || "")}</span>
                   </div>
                   <div class="doctor-card-text">${escapeHtml(c.reason || "")}</div>
@@ -3064,8 +3408,9 @@
       const btn = $("themeBtn");
       if (!btn) return;
       const isDark = document.documentElement.dataset.theme !== "light";
-      btn.textContent = isDark ? "☀ 浅色" : "☾ 暗色";
+      btn.textContent = isDark ? "☀" : "☾";
       btn.title = isDark ? "切换为浅色主题" : "切换为暗色主题";
+      btn.setAttribute("aria-label", btn.title);
     }
     $("themeBtn").addEventListener("click", () => {
       const root = document.documentElement;
@@ -3416,7 +3761,9 @@
       if (tabBadge) {
         if (missingCount > 0) {
           tabBadge.style.display = "inline-flex";
-          tabBadge.textContent = `缺 ${missingCount}`;
+          tabBadge.style.justifyContent = "center";
+          tabBadge.textContent = String(missingCount);
+          tabBadge.title = `缺素材 ${missingCount} 项`;
         } else {
           tabBadge.style.display = "none";
         }
@@ -3508,16 +3855,12 @@
                   <td class="meta-note">${noteText}</td>
                   <td>
                     <div class="asset-actions-cell">
-                      <label class="btn-ghost btn-sm asset-upload-btn">上传<input type="file" hidden data-upload-idx="${i}" data-upload-cat="${cat}" data-upload-shot="${sid}" data-upload-prop="${pid}" data-upload-path="${tpath}" /></label>
                       ${
                         canBind
-                          ? `<button type="button" class="btn-ghost btn-sm" data-pick-idx="${i}">浏览挑选</button>
-                             <select class="asset-bind-select" data-bind-cat="${cat}" data-bind-shot="${sid}" data-bind-prop="${pid}" data-bind-sfx="${sfxName}" ${libOptions ? "" : "disabled"}>
-                               <option value="">${libOptions ? "选已有素材…" : "库内暂无文件"}</option>
-                               ${libOptions}
-                             </select>`
+                          ? `<button type="button" class="btn-primary btn-sm" data-pick-idx="${i}" data-bind-prop="${pid}">浏览挑选</button>`
                           : ""
                       }
+                      <label class="btn-ghost btn-sm asset-upload-btn">上传<input type="file" hidden data-upload-idx="${i}" data-upload-cat="${cat}" data-upload-shot="${sid}" data-upload-prop="${pid}" data-upload-path="${tpath}" /></label>
                     </div>
                   </td>
                 </tr>`;
@@ -3605,37 +3948,6 @@
                 }
               };
               reader.readAsDataURL(file);
-            });
-          });
-
-          reqBody.querySelectorAll("[data-bind-cat]").forEach((sel) => {
-            sel.addEventListener("change", async () => {
-              const chosen = sel.value;
-              if (!chosen || !state.script?.project_id) return;
-              try {
-                const res = await fetch(`/api/assets/${encodeURIComponent(state.script.project_id)}/bind`, {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    asset_path: chosen,
-                    category: sel.dataset.bindCat,
-                    shot_id: sel.dataset.bindShot || null,
-                    prop_id: sel.dataset.bindProp || null,
-                    sfx_name: sel.dataset.bindSfx || null,
-                    script_name: state.scriptName,
-                  }),
-                });
-                const payload = await res.json();
-                if (!res.ok) throw new Error(payload.detail || "绑定失败");
-                if (payload.script) state.script = payload.script;
-                showToast(`已绑定 ${chosen}`, "ok");
-                await loadStageAssets();
-                renderStageLayoutEditor();
-              } catch (err) {
-                showToast(`绑定失败：${err.message}`, "danger", 3600);
-              } finally {
-                sel.value = "";
-              }
             });
           });
         }
@@ -4213,19 +4525,7 @@
     }
 
     function populateComfyImageLibrary() {
-      const imgExts = new Set([".png", ".jpg", ".jpeg", ".webp"]);
-      const imgs = (state.assetLibrary || []).filter((f) => imgExts.has(String(f.ext || "").toLowerCase()));
-      const opts = imgs.map((f) => `<option value="${escapeHtml(f.path)}">${escapeHtml(f.path)}</option>`).join("");
-      if ($("comfyFirstFrameSelect")) {
-        const prev = $("comfyFirstFrameSelect").value;
-        $("comfyFirstFrameSelect").innerHTML = `<option value="">${imgs.length ? "请选择素材库图片…" : "素材库暂无图片"}</option>${opts}`;
-        if (prev && imgs.some((f) => f.path === prev)) $("comfyFirstFrameSelect").value = prev;
-      }
-      if ($("comfyLastFrameSelect")) {
-        const prev = $("comfyLastFrameSelect").value;
-        $("comfyLastFrameSelect").innerHTML = `<option value="">不指定尾帧</option>${opts}`;
-        if (prev && imgs.some((f) => f.path === prev)) $("comfyLastFrameSelect").value = prev;
-      }
+      syncComfyRefPreviews();
     }
 
     const PICKER_PAGE_SIZE = 48;
@@ -4414,32 +4714,46 @@
 
     function syncComfyRefPreviews() {
       const pidEnc = encodeURIComponent(state.script?.project_id || "demo_sample");
-      const syncOne = (selId, boxId, label) => {
-        const sel = $(selId);
-        const box = $(boxId);
-        if (!sel || !box) return;
-        const val = sel.value || "";
+      const libMap = new Map((state.assetLibrary || []).map((f) => [f.path, f]));
+      const syncOne = (inputId, slotId, pickBtnId, label, emptyText) => {
+        const inp = $(inputId);
+        const slot = $(slotId);
+        if (!inp || !slot) return;
+        const val = (inp.value || "").trim();
         if (!val) {
-          box.style.display = "none";
-          box.innerHTML = "";
+          slot.innerHTML = `
+            <button type="button" class="comfy-slot-empty" id="${pickBtnId}">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+              <span>${escapeHtml(emptyText)}</span>
+            </button>`;
+          $(pickBtnId)?.addEventListener("click", () => _pickComfyImage(inputId, `选择${label}`));
           return;
         }
+        const meta = libMap.get(val);
+        const baseName = val.split("/").pop() || val;
+        const zoneLabel = meta?.zone_label || meta?.zone || "素材库";
         const url = `/api/assets/${pidEnc}/file/${escapeHtml(val)}`;
-        box.style.display = "flex";
-        box.innerHTML = `
-          <img src="${url}" alt="${escapeHtml(label)}" title="点击更换" />
-          <span class="ref-path" title="${escapeHtml(val)}">${escapeHtml(val)}</span>
-          <button type="button" class="btn-ghost btn-sm" data-clear-sel="${escapeHtml(selId)}">清除</button>`;
-        box.querySelector("img")?.addEventListener("click", () => {
-          $(selId === "comfyFirstFrameSelect" ? "comfyPickFirstBtn" : "comfyPickLastBtn")?.click();
-        });
-        box.querySelector("[data-clear-sel]")?.addEventListener("click", () => {
-          sel.value = "";
+        slot.innerHTML = `
+          <div class="comfy-slot-filled" title="${escapeHtml(val)}">
+            <img class="comfy-slot-thumb" src="${url}" alt="${escapeHtml(baseName)}" title="点击更换" />
+            <div class="comfy-slot-info">
+              <div class="comfy-slot-name">${escapeHtml(baseName)}</div>
+              <div><span class="badge neutral">${escapeHtml(zoneLabel)}</span></div>
+            </div>
+            <div class="comfy-slot-actions">
+              <button type="button" class="btn-ghost btn-sm" id="${pickBtnId}">更换</button>
+              <button type="button" class="btn-danger btn-sm" data-clear-slot="${escapeHtml(inputId)}">清除</button>
+            </div>
+          </div>`;
+        slot.querySelector(".comfy-slot-thumb")?.addEventListener("click", () => _pickComfyImage(inputId, `选择${label}`));
+        $(pickBtnId)?.addEventListener("click", () => _pickComfyImage(inputId, `选择${label}`));
+        slot.querySelector("[data-clear-slot]")?.addEventListener("click", () => {
+          inp.value = "";
           syncComfyRefPreviews();
         });
       };
-      syncOne("comfyFirstFrameSelect", "comfyFirstPreview", "参考图/首帧");
-      syncOne("comfyLastFrameSelect", "comfyLastPreview", "尾帧");
+      syncOne("comfyFirstFrameInput", "comfyFirstSlot", "comfyPickFirstBtn", "参考图 / 首帧", "+ 从素材库浏览选图");
+      syncOne("comfyLastFrameInput", "comfyLastSlot", "comfyPickLastBtn", "尾帧图片", "+ 从素材库选择尾帧（可选）");
     }
 
     function renderComfyPreview(job) {
@@ -4627,8 +4941,8 @@
       if ($("comfyPromptInput") && !$("comfyPromptInput").value.trim()) {
         $("comfyPromptInput").value = (shot.motion_prompt || shot.text || "").trim();
       }
-      if (shot.image && $("comfyFirstFrameSelect")) {
-        $("comfyFirstFrameSelect").value = shot.image;
+      if (shot.image && $("comfyFirstFrameInput")) {
+        $("comfyFirstFrameInput").value = shot.image;
       }
       syncComfyRefPreviews();
       syncComfyBindPropUi();
@@ -4644,9 +4958,7 @@
       btn.addEventListener("click", () => applyComfyRatioPreset(btn.dataset.comfyRatio || "9:16"));
     });
     if ($("comfyRefreshBtn")) $("comfyRefreshBtn").addEventListener("click", () => { loadComfyPanelData(); loadDoctorStatus(); });
-    $("comfyFirstFrameSelect")?.addEventListener("change", syncComfyRefPreviews);
-    $("comfyLastFrameSelect")?.addEventListener("change", syncComfyRefPreviews);
-    const _pickComfyImage = (selId, title) => {
+    const _pickComfyImage = (inputId, title) => {
       const hasImages = (state.assetLibrary || []).some((f) => f.zone === "images");
       const hasSprites = (state.assetLibrary || []).some((f) => f.zone === "sprites");
       openAssetPicker({
@@ -4654,19 +4966,16 @@
         defaultZone: hasImages ? "images" : (hasSprites ? "sprites" : "all"),
         exts: [".png", ".jpg", ".jpeg", ".webp"],
         onSelect: (file) => {
-          const sel = $(selId);
-          if (sel && file?.path) {
-            if (!Array.from(sel.options).some((o) => o.value === file.path)) {
-              sel.appendChild(new Option(file.path, file.path));
-            }
-            sel.value = file.path;
+          const inp = $(inputId);
+          if (inp && file?.path) {
+            inp.value = file.path;
             syncComfyRefPreviews();
           }
         },
       });
     };
-    $("comfyPickFirstBtn")?.addEventListener("click", () => _pickComfyImage("comfyFirstFrameSelect", "选择参考图 / 首帧"));
-    $("comfyPickLastBtn")?.addEventListener("click", () => _pickComfyImage("comfyLastFrameSelect", "选择尾帧图片"));
+    $("comfyPickFirstBtn")?.addEventListener("click", () => _pickComfyImage("comfyFirstFrameInput", "选择参考图 / 首帧"));
+    $("comfyPickLastBtn")?.addEventListener("click", () => _pickComfyImage("comfyLastFrameInput", "选择尾帧图片"));
     if ($("comfyBindShotSelect")) $("comfyBindShotSelect").addEventListener("change", syncComfyBindPropUi);
     if ($("comfyBindCatSelect")) $("comfyBindCatSelect").addEventListener("change", syncComfyBindPropUi);
     if ($("comfySubmitBtn")) {
@@ -4684,8 +4993,8 @@
           prompt,
           negative_prompt: $("comfyNegInput")?.value || "",
           checkpoint: $("comfyCkptSelect")?.value || null,
-          first_frame_asset: state.comfyMode === "t2i" ? null : ($("comfyFirstFrameSelect")?.value || null),
-          last_frame_asset: state.comfyMode === "i2v" ? ($("comfyLastFrameSelect")?.value || null) : null,
+          first_frame_asset: state.comfyMode === "t2i" ? null : ($("comfyFirstFrameInput")?.value || null),
+          last_frame_asset: state.comfyMode === "i2v" ? ($("comfyLastFrameInput")?.value || null) : null,
           width: Number($("comfyWidthInput")?.value || 832),
           height: Number($("comfyHeightInput")?.value || 1216),
           steps: Number($("comfyStepsInput")?.value || 28),
@@ -4784,12 +5093,17 @@
       syncProviderUi();
       showToast("已切回本地 GPT-SoVITS（127.0.0.1:9880）", "ok");
     });
-    $("doctorLights")?.querySelectorAll(".doctor-pill").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const panel = $("doctorPanel");
-        panel?.classList.toggle("open");
-        if (panel?.classList.contains("open")) loadDoctorStatus();
-      });
+    $("doctorLights")?.addEventListener("click", () => {
+      const panel = $("doctorPanel");
+      panel?.classList.toggle("open");
+      if (panel?.classList.contains("open")) loadDoctorStatus();
+    });
+    $("toggleLogsBtn")?.addEventListener("click", () => {
+      const d = $("logDetails");
+      if (!d) return;
+      const willShow = d.hasAttribute("hidden");
+      if (willShow) { d.removeAttribute("hidden"); d.open = true; }
+      else { d.setAttribute("hidden", ""); d.open = false; }
     });
     $("doctorCloseBtn")?.addEventListener("click", () => $("doctorPanel")?.classList.remove("open"));
     $("doctorRefreshBtn")?.addEventListener("click", () => loadDoctorStatus());
@@ -4807,6 +5121,7 @@
     syncThemeBtnLabel();
     syncOnboardingInitial();
     syncProviderUi();
+    syncComfyRefPreviews();
     loadState().catch((err) => setProgress(0, "初始化失败", err.message, "danger"));
   </script>
 </body>
