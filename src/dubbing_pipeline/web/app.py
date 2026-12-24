@@ -16,7 +16,7 @@ import wave
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from fastapi import FastAPI, HTTPException
@@ -27,7 +27,21 @@ from dubbing_pipeline.audio.envelope import compute_mouth_envelope
 from dubbing_pipeline.packs import load_pack
 from dubbing_pipeline.parser import ScriptDocument, load_characters, load_script, load_settings
 from dubbing_pipeline.pipeline.runner import PipelineRunner, ShotArtifact, create_tts_provider
-from dubbing_pipeline.providers import DEFAULT_EDGE_VOICES, EdgeTTSError, GPTSoVITSError, TTSRequest
+from dubbing_pipeline.providers import (
+    DEFAULT_EDGE_VOICES,
+    ComfyUIError,
+    ComfyUIVisualProvider,
+    EdgeTTSError,
+    GPTSoVITSError,
+    TTSRequest,
+)
+from dubbing_pipeline.providers.comfyui_client import find_output_media
+from dubbing_pipeline.providers.comfyui_workflows import (
+    DEFAULT_SDXL_NEGATIVE,
+    build_minimax_h3_i2v_workflow,
+    build_sdxl_i2i_workflow,
+    build_sdxl_t2i_workflow,
+)
 from dubbing_pipeline.providers.gpt_sovits import DEFAULT_MODEL_PROFILES, detect_text_lang
 from dubbing_pipeline.web.jobs import JobManager, parse_remotion_progress
 
@@ -174,6 +188,26 @@ class BindAssetRequest(BaseModel):
     shot_id: str | None = None
     prop_id: str | None = None
     script_name: str | None = None
+
+
+class ComfyUIGenerateRequest(BaseModel):
+    mode: Literal["t2i", "i2i", "i2v"]
+    project_id: str = Field(default="demo_sample")
+    shot_id: str | None = None
+    prompt: str = Field(..., min_length=1)
+    negative_prompt: str = Field(default=DEFAULT_SDXL_NEGATIVE)
+    checkpoint: str | None = None
+    first_frame_asset: str | None = None
+    last_frame_asset: str | None = None
+    width: int = Field(default=832, ge=64, le=2048)
+    height: int = Field(default=1216, ge=64, le=2048)
+    steps: int = Field(default=28, ge=1, le=100)
+    cfg: float = Field(default=5.5, ge=1.0, le=20.0)
+    denoise: float = Field(default=0.65, ge=0.05, le=1.0)
+    duration_sec: float = Field(default=5.0, ge=0.5, le=15.0)
+    turbo_steps: int = Field(default=4)
+    enable_upscale: bool = Field(default=False)
+    seed: int | None = None
 
 
 def _is_dir_link(path: Path) -> bool:
@@ -378,6 +412,7 @@ def create_app(
     base_dir: str | Path | None = None,
     command_runner: CommandRunner | None = None,
     tts_provider_factory: Callable[[str, Any, Path], Any] | None = None,
+    comfyui_client_factory: Callable[[str], Any] | None = None,
 ) -> FastAPI:
     repo_root = Path(base_dir).resolve() if base_dir else Path.cwd().resolve()
     pack_root, pack_cfg = load_pack(pack_dir)
@@ -405,6 +440,15 @@ def create_app(
     app.state.provider_cache = {}
     app.state.bg_tasks = set()
     app.state.heavy_job_lock = asyncio.Lock()
+    app.state.comfyui_jobs = {}
+
+    def _get_comfyui_client() -> Any:
+        settings = load_settings(resolved_settings_path)
+        env_url = os.environ.get("COMFYUI_BASE_URL")
+        base_url = (env_url or settings.comfyui.base_url or "http://127.0.0.1:8188").rstrip("/")
+        if comfyui_client_factory is not None:
+            return comfyui_client_factory(base_url)
+        return ComfyUIVisualProvider(base_url=base_url, workflows=settings.comfyui.workflows)
 
     def _spawn_bg(coro: Awaitable[None]) -> asyncio.Task[None]:
         task = asyncio.create_task(coro)  # type: ignore[arg-type]
@@ -574,7 +618,52 @@ def create_app(
                 "details": {"node_available": True, "node_modules_ready": False},
             }
 
-        checks = [tts_item, l2d_item, ffmpeg_item, remotion_item]
+        # 5. ComfyUI local visual generation server
+        comfy_client = _get_comfyui_client()
+        comfy_stats = await asyncio.to_thread(comfy_client.get_system_stats, 1.5)
+        comfy_online = bool(comfy_stats.get("online"))
+        if comfy_online:
+            comfy_ckpts = await asyncio.to_thread(comfy_client.list_checkpoints, 2.0)
+            gpu = comfy_stats.get("gpu") or {}
+            gpu_name = gpu.get("name") or "未知 GPU"
+            vram_free = gpu.get("vram_free_mb")
+            vram_total = gpu.get("vram_total_mb")
+            vram_txt = f"{vram_free}/{vram_total} MB" if vram_total else "显存信息未知"
+            comfy_item = {
+                "key": "comfyui",
+                "label": "ComfyUI",
+                "status": "ok",
+                "summary": f"在线 · {len(comfy_ckpts)} 底模",
+                "reason": f"已在 {comfy_stats.get('base_url')} 响应（{gpu_name}，可用显存 {vram_txt}）。",
+                "hint": "可前往「AI 生图/视频」页执行 SDXL 文生图 / 图生图或 MiniMax H3 图生视频。",
+                "command": "",
+                "action": "open_comfyui",
+                "details": {
+                    "online": True,
+                    "base_url": comfy_stats.get("base_url"),
+                    "gpu": gpu or None,
+                    "checkpoint_count": len(comfy_ckpts),
+                },
+            }
+        else:
+            comfy_item = {
+                "key": "comfyui",
+                "label": "ComfyUI",
+                "status": "warn",
+                "summary": "未启动",
+                "reason": f"未检测到本地 ComfyUI 服务（{comfy_stats.get('base_url')}）。未启动 ComfyUI，不影响 2D 舞台与配音。",
+                "hint": "如需使用 AI 生图或 MiniMax H3 视频生成，请先启动本地 ComfyUI（默认端口 8188）后再点刷新。",
+                "command": "",
+                "action": "open_comfyui",
+                "details": {
+                    "online": False,
+                    "base_url": comfy_stats.get("base_url"),
+                    "gpu": None,
+                    "checkpoint_count": 0,
+                },
+            }
+
+        checks = [tts_item, l2d_item, ffmpeg_item, remotion_item, comfy_item]
         statuses = {c["status"] for c in checks}
         overall = "error" if "error" in statuses else ("warn" if "warn" in statuses else "ok")
         return {
@@ -2052,5 +2141,282 @@ def create_app(
 
         _spawn_bg(_worker())
         return {"job_id": job.job_id, "status": job.status}
+
+    @app.get("/api/comfyui/status")
+    async def get_comfyui_status() -> dict[str, Any]:
+        client = _get_comfyui_client()
+        stats = await asyncio.to_thread(client.get_system_stats, 2.0)
+        checkpoints: list[str] = []
+        if stats.get("online"):
+            checkpoints = await asyncio.to_thread(client.list_checkpoints, 3.0)
+        return {
+            "online": bool(stats.get("online")),
+            "base_url": stats.get("base_url"),
+            "gpu": stats.get("gpu"),
+            "checkpoints": checkpoints,
+            "modes": ["t2i", "i2i", "i2v"],
+        }
+
+    @app.get("/api/comfyui/jobs")
+    async def list_comfyui_jobs() -> dict[str, Any]:
+        items = sorted(
+            app.state.comfyui_jobs.values(),
+            key=lambda j: j.get("created_at_ts", 0.0),
+            reverse=True,
+        )
+        return {"jobs": items[:50], "total": len(items)}
+
+    @app.get("/api/comfyui/jobs/{job_id}")
+    async def get_comfyui_job(job_id: str) -> dict[str, Any]:
+        rec = app.state.comfyui_jobs.get(job_id)
+        if not rec:
+            raise HTTPException(status_code=404, detail=f"ComfyUI job not found: {job_id}")
+        return rec
+
+    @app.post("/api/comfyui/generate")
+    async def generate_comfyui_media(req: ComfyUIGenerateRequest) -> Any:
+        _validate_safe_segment(req.project_id, "project_id")
+        if req.shot_id:
+            _validate_safe_segment(req.shot_id, "shot_id")
+        prompt_text = req.prompt.strip()
+        if not prompt_text:
+            raise HTTPException(status_code=400, detail="prompt 不能为空")
+        if req.mode == "i2v" and req.turbo_steps not in (0, 4, 8):
+            raise HTTPException(status_code=400, detail="turbo_steps 仅支持 4、8 或 0（关闭 Turbo）")
+
+        public_logical = Path(os.path.abspath(str(repo_root / "stage-renderer" / "public")))
+        first_frame_local: Path | None = None
+        last_frame_local: Path | None = None
+        if req.mode == "i2i" and not req.first_frame_asset:
+            raise HTTPException(status_code=400, detail="I2I 模式必须选择参考图（first_frame_asset）")
+        if req.first_frame_asset:
+            rel_ff = _safe_asset_rel(req.first_frame_asset)
+            resolved_ff = _resolve_stage_asset_path(public_logical, rel_ff, allow_assets_only=True)
+            if resolved_ff is None or not resolved_ff.is_file():
+                raise HTTPException(status_code=404, detail=f"参考图不存在：{rel_ff}")
+            first_frame_local = resolved_ff
+        if req.last_frame_asset:
+            rel_lf = _safe_asset_rel(req.last_frame_asset)
+            resolved_lf = _resolve_stage_asset_path(public_logical, rel_lf, allow_assets_only=True)
+            if resolved_lf is None or not resolved_lf.is_file():
+                raise HTTPException(status_code=404, detail=f"尾帧图不存在：{rel_lf}")
+            last_frame_local = resolved_lf
+
+        client = _get_comfyui_client()
+        stats = await asyncio.to_thread(client.get_system_stats, 2.0)
+        if not stats.get("online"):
+            reason = f"本地 ComfyUI 服务（{stats.get('base_url')}）未启动，未生成任何占位文件。"
+            hint = "请先启动本机 ComfyUI（默认监听 127.0.0.1:8188），待顶栏 ComfyUI 亮绿灯后重试。未启动不影响 2D 舞台与配音。"
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "detail": f"{reason}\n建议：{hint}",
+                    "reason": reason,
+                    "hint": hint,
+                    "code": "comfyui_offline",
+                },
+            )
+
+        selected_ckpt = (req.checkpoint or "").strip() or None
+        if req.mode in ("t2i", "i2i"):
+            ckpts = await asyncio.to_thread(client.list_checkpoints, 3.0)
+            if not selected_ckpt:
+                if not ckpts:
+                    reason = "ComfyUI 中未检测到可用 SDXL 底模（checkpoints/ 为空）。"
+                    hint = "请将 SDXL 单文件底模（如 Illustrious-XL-v2.0.safetensors）放入 ComfyUI models/checkpoints/ 后刷新。"
+                    return JSONResponse(
+                        status_code=400,
+                        content={
+                            "detail": f"{reason}\n建议：{hint}",
+                            "reason": reason,
+                            "hint": hint,
+                            "code": "checkpoint_missing",
+                        },
+                    )
+                selected_ckpt = ckpts[0]
+
+        import uuid as _uuid
+
+        job_id = f"cui_{_uuid.uuid4().hex[:10]}"
+        now_ts = time.time()
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        short_id = _uuid.uuid4().hex[:6]
+        shot_tag = f"_{req.shot_id}" if req.shot_id else ""
+        rec: dict[str, Any] = {
+            "job_id": job_id,
+            "mode": req.mode,
+            "project_id": req.project_id,
+            "shot_id": req.shot_id,
+            "prompt": prompt_text,
+            "checkpoint": selected_ckpt,
+            "status": "queued",
+            "progress": 5,
+            "stage": "准备提交",
+            "prompt_id": None,
+            "result_asset_path": None,
+            "result_url": None,
+            "media_type": "video" if req.mode == "i2v" else "image",
+            "error": None,
+            "reason": None,
+            "hint": None,
+            "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "created_at_ts": now_ts,
+        }
+        app.state.comfyui_jobs[job_id] = rec
+
+        async def _comfy_worker() -> None:
+            try:
+                rec["status"] = "running"
+                rec["progress"] = 12
+                uploaded_first: str | None = None
+                uploaded_last: str | None = None
+                if first_frame_local is not None:
+                    rec["stage"] = "上传参考图/首帧"
+                    uploaded_first = await asyncio.to_thread(client.upload_image, first_frame_local)
+                if last_frame_local is not None:
+                    rec["stage"] = "上传尾帧"
+                    uploaded_last = await asyncio.to_thread(client.upload_image, last_frame_local)
+
+                rec["stage"] = "构建 API 工作流"
+                rec["progress"] = 20
+                if req.mode == "t2i":
+                    wf = build_sdxl_t2i_workflow(
+                        prompt=prompt_text,
+                        checkpoint=str(selected_ckpt),
+                        negative_prompt=req.negative_prompt,
+                        width=req.width,
+                        height=req.height,
+                        steps=req.steps,
+                        cfg=req.cfg,
+                        seed=req.seed,
+                        enable_upscale=req.enable_upscale,
+                    )
+                elif req.mode == "i2i":
+                    wf = build_sdxl_i2i_workflow(
+                        prompt=prompt_text,
+                        checkpoint=str(selected_ckpt),
+                        image_name=str(uploaded_first),
+                        negative_prompt=req.negative_prompt,
+                        steps=req.steps,
+                        cfg=req.cfg,
+                        denoise=req.denoise,
+                        seed=req.seed,
+                        enable_upscale=req.enable_upscale,
+                    )
+                else:
+                    wf = build_minimax_h3_i2v_workflow(
+                        prompt=prompt_text,
+                        first_frame_name=uploaded_first,
+                        last_frame_name=uploaded_last,
+                        width=req.width,
+                        height=req.height,
+                        duration_sec=req.duration_sec,
+                        turbo_mode=(req.turbo_steps in (4, 8)),
+                        turbo_steps=req.turbo_steps,
+                        enable_upscale=req.enable_upscale,
+                        seed=req.seed,
+                    )
+
+                rec["stage"] = "提交队列 /prompt"
+                rec["progress"] = 28
+                prompt_id = await asyncio.to_thread(client.queue_prompt, wf)
+                rec["prompt_id"] = prompt_id
+                rec["stage"] = "等待 ComfyUI 推理"
+                rec["progress"] = 35
+
+                max_wait = 900.0 if req.mode == "i2v" else 180.0
+                poll_interval = 1.5 if req.mode == "i2v" else 0.6
+                deadline = time.monotonic() + max_wait
+                history_entry: dict[str, Any] | None = None
+                step_i = 0
+                while time.monotonic() < deadline:
+                    history_entry = await asyncio.to_thread(client.poll_history, prompt_id)
+                    if history_entry is not None:
+                        status_obj = history_entry.get("status") or {}
+                        if isinstance(status_obj, dict) and status_obj.get("status_str") == "error":
+                            raise ComfyUIError(
+                                "ComfyUI 推理执行失败",
+                                reason=str(status_obj.get("messages") or "ComfyUI 返回 status_str=error"),
+                                hint="请查看 ComfyUI 控制台报错日志（如显存不足、缺少模型或节点参数不匹配）。",
+                                code="comfyui_exec_error",
+                            )
+                        if find_output_media(history_entry):
+                            break
+                    step_i += 1
+                    rec["progress"] = min(88, 35 + step_i * 2)
+                    await asyncio.sleep(poll_interval)
+                else:
+                    raise ComfyUIError(
+                        "等待 ComfyUI 输出超时",
+                        reason=f"在 {int(max_wait)} 秒内未收到 prompt_id={prompt_id} 的输出文件。",
+                        hint="请检查 ComfyUI 队列状态与显存占用，稍后刷新重试。",
+                        code="comfyui_timeout",
+                    )
+
+                media_list = find_output_media(history_entry or {})
+                if req.mode == "i2v":
+                    picked = next((m for m in media_list if m["media_key"] in ("videos", "gifs")), media_list[0])
+                else:
+                    picked = next((m for m in media_list if m["media_key"] == "images"), media_list[0])
+
+                raw_ext = Path(picked["filename"]).suffix.lower()
+                allowed_img = {".png", ".jpg", ".jpeg", ".webp"}
+                allowed_vid = {".mp4", ".webm"}
+                if req.mode == "i2v":
+                    ext = raw_ext if raw_ext in allowed_vid else ".mp4"
+                    subdir = "assets/videos"
+                else:
+                    ext = raw_ext if raw_ext in allowed_img else ".png"
+                    subdir = "assets/images"
+
+                out_name = f"{req.mode}{shot_tag}_{stamp}_{short_id}{ext}"
+                rel_out = f"{subdir}/{out_name}"
+                dest_path = _resolve_stage_asset_path(public_logical, rel_out, allow_assets_only=True)
+                if dest_path is None:
+                    raise ComfyUIError(
+                        "产物目标路径校验失败",
+                        reason=f"拒绝写入不安全路径：{rel_out}",
+                        hint="请检查 project_id 与 shot_id 命名。",
+                        code="unsafe_output_path",
+                    )
+
+                rec["stage"] = "拉取产物落盘"
+                rec["progress"] = 92
+                await asyncio.to_thread(
+                    client.download_output,
+                    picked["filename"],
+                    subfolder=picked["subfolder"],
+                    output_type=picked["type"],
+                    dest_path=dest_path,
+                )
+
+                rec["status"] = "succeeded"
+                rec["progress"] = 100
+                rec["stage"] = "已完成"
+                rec["result_asset_path"] = rel_out
+                rec["result_url"] = f"/api/assets/{req.project_id}/file/{rel_out}"
+                rec["media_type"] = "video" if ext in allowed_vid else "image"
+                rec["size_bytes"] = dest_path.stat().st_size if dest_path.is_file() else 0
+            except ComfyUIError as exc:
+                rec["status"] = "failed"
+                rec["stage"] = "生成失败"
+                rec["error"] = f"{exc.reason}\n建议：{exc.hint}" if exc.hint else exc.reason
+                rec["reason"] = exc.reason
+                rec["hint"] = exc.hint
+            except Exception as exc:
+                rec["status"] = "failed"
+                rec["stage"] = "生成异常"
+                rec["error"] = str(exc)
+                rec["reason"] = str(exc)
+                rec["hint"] = "请检查 ComfyUI 服务状态与后端日志。"
+
+        _spawn_bg(_comfy_worker())
+        return {
+            "job_id": job_id,
+            "status": rec["status"],
+            "mode": req.mode,
+            "project_id": req.project_id,
+            "shot_id": req.shot_id,
+        }
 
     return app

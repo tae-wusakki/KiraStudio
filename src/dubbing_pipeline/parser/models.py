@@ -287,7 +287,7 @@ class AudioSettings(BaseModel):
 
 class ComfyUISettings(BaseModel):
     enabled: bool = False
-    base_url: str = "http://127.0.0.1:8000"
+    base_url: str = "http://127.0.0.1:8188"
     concurrency: int = Field(default=1, ge=1, le=2)
     default_upscale_in_draft: bool = False
     workflows: dict[str, str] = Field(default_factory=dict)

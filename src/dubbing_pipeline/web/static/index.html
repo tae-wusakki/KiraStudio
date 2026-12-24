@@ -1045,6 +1045,57 @@
       font-weight: 800; font-size: 13px;
     }
 
+    /* ComfyUI AI Image/Video Workbench */
+    .comfy-page { display: flex; flex-direction: column; gap: 14px; }
+    .comfy-grid { display: grid; grid-template-columns: minmax(360px, 460px) minmax(0, 1fr); gap: 16px; align-items: start; }
+    .comfy-banner {
+      padding: 10px 14px; border-radius: 10px; font-size: 12.5px; line-height: 1.5;
+      border: 1px solid var(--border); background: var(--bg-subtle); color: var(--text);
+      white-space: pre-wrap;
+    }
+    .comfy-banner.warn { border-color: rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.1); }
+    .comfy-banner.danger { border-color: rgba(239, 68, 68, 0.5); background: rgba(239, 68, 68, 0.12); color: var(--danger); }
+    .comfy-banner.ok { border-color: rgba(34, 197, 94, 0.45); background: rgba(34, 197, 94, 0.1); }
+    .comfy-form { display: flex; flex-direction: column; gap: 11px; }
+    .comfy-mode-tabs { display: inline-flex; gap: 4px; background: var(--bg-subtle); padding: 3px; border-radius: 9px; border: 1px solid var(--border); }
+    .comfy-mode-btn {
+      border: none; background: transparent; color: var(--text-muted); font-size: 12px; font-weight: 650;
+      padding: 6px 12px; border-radius: 7px; cursor: pointer; transition: background 140ms, color 140ms;
+    }
+    .comfy-mode-btn.active { background: var(--accent); color: #fff; }
+    .comfy-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-muted); min-width: 0; }
+    .comfy-field > span { font-weight: 600; color: var(--text); }
+    .comfy-field select, .comfy-field input, .comfy-field textarea { width: 100%; min-width: 0; box-sizing: border-box; }
+    .comfy-field textarea { min-height: 82px; resize: vertical; font-family: inherit; }
+    .comfy-row-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .comfy-row-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .comfy-preset-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .comfy-preset-btn.active { border-color: var(--accent); color: var(--accent); background: rgba(99, 102, 241, 0.12); }
+    .comfy-preview-box {
+      min-height: 280px; border: 1px dashed var(--border-strong); border-radius: 10px;
+      background: var(--bg-subtle); display: flex; align-items: center; justify-content: center;
+      overflow: hidden; padding: 10px;
+    }
+    .comfy-preview-box img, .comfy-preview-box video {
+      max-width: 100%; max-height: 460px; border-radius: 8px; display: block;
+    }
+    .comfy-bind-bar {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end;
+      padding-top: 10px; border-top: 1px solid var(--border); margin-top: 10px;
+    }
+    .comfy-job-list { display: flex; flex-direction: column; gap: 8px; max-height: 300px; overflow-y: auto; }
+    .comfy-job-item {
+      border: 1px solid var(--border); border-radius: 9px; padding: 9px 11px; background: var(--bg-subtle);
+      display: flex; flex-direction: column; gap: 4px; cursor: pointer; font-size: 12px;
+      transition: border-color 140ms;
+    }
+    .comfy-job-item:hover, .comfy-job-item.active { border-color: var(--accent); }
+    .comfy-job-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .comfy-job-err { color: var(--danger); font-size: 11.5px; white-space: pre-wrap; }
+    @media (max-width: 1020px) {
+      .comfy-grid { grid-template-columns: 1fr; }
+    }
+
     /* Responsive */
     @media (max-width: 1260px) {
       .workspace { grid-template-columns: 272px minmax(0, 1fr); }
@@ -1086,10 +1137,12 @@
           <button type="button" class="doctor-pill" data-doc-key="live2d_assets" title="点击展开环境诊断"><span class="doctor-dot" id="dot_live2d_assets"></span><span>Live2D</span></button>
           <button type="button" class="doctor-pill" data-doc-key="ffmpeg" title="点击展开环境诊断"><span class="doctor-dot" id="dot_ffmpeg"></span><span>FFmpeg</span></button>
           <button type="button" class="doctor-pill" data-doc-key="remotion" title="点击展开环境诊断"><span class="doctor-dot" id="dot_remotion"></span><span>Remotion</span></button>
+          <button type="button" class="doctor-pill" data-doc-key="comfyui" title="点击展开环境诊断"><span class="doctor-dot" id="dot_comfyui"></span><span>ComfyUI</span></button>
         </div>
         <nav class="page-tabs" aria-label="工作台视图切换">
           <button type="button" class="page-tab active" id="tabStudioBtn">配音抽卡</button>
           <button type="button" class="page-tab" id="tabAssetsBtn">舞台素材 <span class="badge red tab-badge" id="assetsMissingBadge" style="display:none;">缺 0</span></button>
+          <button type="button" class="page-tab" id="tabComfyBtn">AI 生图/视频</button>
         </nav>
         <div class="control-group">
           <span class="control-label">剧本</span>
@@ -1506,6 +1559,157 @@
         </section>
       </div>
     </main>
+
+    <main class="comfy-page" id="pageComfy" style="display:none;">
+      <section class="card">
+        <div class="assets-toolbar">
+          <div class="section-title-group">
+            <h2 class="section-title">AI 生图 / 视频（ComfyUI 直连）</h2>
+            <span class="badge neutral" id="comfyStatusBadge">探测中…</span>
+            <span class="meta-note" id="comfyUrlNote">http://127.0.0.1:8188</span>
+          </div>
+          <div class="section-actions">
+            <button type="button" class="btn-ghost btn-sm" id="comfyRefreshBtn">刷新状态与素材</button>
+            <button type="button" class="btn-ghost btn-sm" id="comfyBackBtn">返回配音抽卡</button>
+          </div>
+        </div>
+        <div id="comfyBanner" class="comfy-banner warn" style="margin-top:10px;">正在检测本地 ComfyUI 服务…</div>
+      </section>
+
+      <div class="comfy-grid">
+        <section class="card">
+          <div class="card-head" style="margin-bottom:10px;">
+            <h2>生成参数</h2>
+            <div class="comfy-mode-tabs" role="tablist" aria-label="生成模式">
+              <button type="button" class="comfy-mode-btn active" data-comfy-mode="t2i" id="comfyModeT2iBtn">文生图 (T2I)</button>
+              <button type="button" class="comfy-mode-btn" data-comfy-mode="i2i" id="comfyModeI2iBtn">图生图 (I2I)</button>
+              <button type="button" class="comfy-mode-btn" data-comfy-mode="i2v" id="comfyModeI2vBtn">图生视频 (H3 I2V)</button>
+            </div>
+          </div>
+
+          <div class="comfy-form">
+            <label class="comfy-field" id="comfyCkptWrap">
+              <span>底模（Checkpoint）</span>
+              <select id="comfyCkptSelect"><option value="">未检测到在线底模</option></select>
+            </label>
+
+            <label class="comfy-field" id="comfyFirstFrameWrap" style="display:none;">
+              <span id="comfyFirstFrameLabel">参考图 / 首帧（来自素材库）</span>
+              <select id="comfyFirstFrameSelect"><option value="">无（仅从素材库选择）</option></select>
+            </label>
+
+            <label class="comfy-field" id="comfyLastFrameWrap" style="display:none;">
+              <span>尾帧（可选 · 仅 H3 I2V）</span>
+              <select id="comfyLastFrameSelect"><option value="">不指定尾帧</option></select>
+            </label>
+
+            <label class="comfy-field">
+              <span>正向提示词（Prompt）</span>
+              <textarea id="comfyPromptInput" placeholder="输入画面描述、风格、构图与动作（H3 I2V 可描述镜头与运动）…"></textarea>
+            </label>
+
+            <label class="comfy-field" id="comfyNegWrap">
+              <span>反向提示词（Negative Prompt）</span>
+              <textarea id="comfyNegInput" style="min-height:56px;">lowres, bad anatomy, bad hands, text, error, missing fingers, extra digit, fewer digits, cropped, worst quality, low quality, normal quality, jpeg artifacts, signature, watermark, username, blurry</textarea>
+            </label>
+
+            <div class="comfy-field" id="comfyRatioWrap">
+              <span>画面比例预设</span>
+              <div class="comfy-preset-row">
+                <button type="button" class="btn-ghost btn-sm comfy-preset-btn active" data-comfy-ratio="9:16">9:16 竖屏</button>
+                <button type="button" class="btn-ghost btn-sm comfy-preset-btn" data-comfy-ratio="16:9">16:9 横屏</button>
+                <button type="button" class="btn-ghost btn-sm comfy-preset-btn" data-comfy-ratio="1:1">1:1 方形</button>
+              </div>
+            </div>
+
+            <div class="comfy-row-2" id="comfySizeRow">
+              <label class="comfy-field"><span>宽度</span><input id="comfyWidthInput" type="number" step="32" min="64" max="2048" value="832" /></label>
+              <label class="comfy-field"><span>高度</span><input id="comfyHeightInput" type="number" step="32" min="64" max="2048" value="1216" /></label>
+            </div>
+
+            <div class="comfy-row-2" id="comfySdxlParamsRow">
+              <label class="comfy-field"><span>步数（Steps）</span><input id="comfyStepsInput" type="number" min="1" max="100" value="28" /></label>
+              <label class="comfy-field"><span>CFG 引导强度</span><input id="comfyCfgInput" type="number" step="0.5" min="1" max="20" value="5.5" /></label>
+            </div>
+
+            <label class="comfy-field" id="comfyDenoiseWrap" style="display:none;">
+              <span>重绘幅度（Denoise · 0.1 - 1.0）</span>
+              <input id="comfyDenoiseInput" type="number" step="0.05" min="0.05" max="1.0" value="0.65" />
+            </label>
+
+            <div class="comfy-row-2" id="comfyI2vParamsRow" style="display:none;">
+              <label class="comfy-field">
+                <span>视频时长（17k+5 对齐 24fps）</span>
+                <select id="comfyDurationSelect">
+                  <option value="3">3 秒（73 帧）</option>
+                  <option value="5" selected>5 秒（124 帧）</option>
+                </select>
+              </label>
+              <label class="comfy-field">
+                <span>Turbo LoRA 步数</span>
+                <select id="comfyTurboStepsSelect">
+                  <option value="4" selected>4 步 Turbo（快）</option>
+                  <option value="8">8 步 Turbo（稳）</option>
+                  <option value="0">关闭 Turbo（20 步）</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="comfy-row-2">
+              <label class="comfy-field"><span>随机种子（Seed，留空随机）</span><input id="comfySeedInput" type="number" min="0" placeholder="随机" /></label>
+              <label class="comfy-field"><span>关联镜头（可选）</span><select id="comfyShotSelect"><option value="">不指定镜头</option></select></label>
+            </div>
+
+            <label class="inline-check" style="font-size:12.5px;">
+              <input type="checkbox" id="comfyUpscaleCheck" />
+              <span>启用 2x 动漫超分（2x-AnimeSharpV4）</span>
+            </label>
+
+            <button type="button" class="btn-primary" id="comfySubmitBtn" style="width:100%; justify-content:center;">开始生成</button>
+          </div>
+        </section>
+
+        <section class="card" style="display:flex; flex-direction:column; gap:12px;">
+          <div class="card-head">
+            <h2>产物预览与绑定</h2>
+            <span class="meta-note" id="comfyActiveJobMeta">尚未选择任务</span>
+          </div>
+          <div class="comfy-preview-box" id="comfyPreviewBox">
+            <span class="meta-note">任务完成后将在此显示真实图片 / 视频预览（未生成时不显示占位图）</span>
+          </div>
+          <div class="meta-note" id="comfyPreviewPath"></div>
+          <div class="comfy-bind-bar">
+            <label class="comfy-field" style="min-width:120px;">
+              <span>目标镜头</span>
+              <select id="comfyBindShotSelect"><option value="">选择镜头…</option></select>
+            </label>
+            <label class="comfy-field" style="min-width:120px;">
+              <span>绑定类别</span>
+              <select id="comfyBindCatSelect">
+                <option value="image">画面 (image)</option>
+                <option value="video">视频 (video)</option>
+                <option value="bg">默认背景 (bg)</option>
+                <option value="prop">道具 (prop)</option>
+                <option value="chibi">Q版 (chibi)</option>
+              </select>
+            </label>
+            <label class="comfy-field" id="comfyBindPropWrap" style="min-width:130px; display:none;">
+              <span>目标道具 ID</span>
+              <select id="comfyBindPropSelect"><option value="">无可用道具</option></select>
+            </label>
+            <button type="button" class="btn-primary btn-sm" id="comfyBindBtn" disabled>一键绑定到镜头</button>
+          </div>
+
+          <div class="card-head" style="margin-top:6px;">
+            <h2>最近任务队列</h2>
+            <span class="meta-note" id="comfyJobsCount">0 条</span>
+          </div>
+          <div class="comfy-job-list" id="comfyJobList">
+            <div class="meta-note">暂无生成任务</div>
+          </div>
+        </section>
+      </div>
+    </main>
   </div>
 
   <!-- Live2D Preview Drawer (preview & backfill only, no browser video export) -->
@@ -1578,6 +1782,12 @@
       dirty: false,
       charFilter: "",
       pollTimer: null,
+      comfyMode: "t2i",
+      comfyOnline: false,
+      comfyJobs: [],
+      comfyActiveJobId: null,
+      comfyPollTimer: null,
+      comfyTargetShotId: "",
     };
 
     const $ = (id) => document.getElementById(id);
@@ -1911,6 +2121,8 @@
                   ? `<button type="button" class="btn-primary btn-sm" data-doc-action="switch_edge_tts">一键切换 Edge TTS</button>`
                   : c.action === "open_assets"
                   ? `<button type="button" class="btn-ghost btn-sm" data-doc-action="open_assets">前往舞台素材</button>`
+                  : c.action === "open_comfyui"
+                  ? `<button type="button" class="btn-ghost btn-sm" data-doc-action="open_comfyui">前往 AI 生图/视频</button>`
                   : "";
               return `
                 <article class="doctor-card ${escapeHtml(c.status)}">
@@ -1945,6 +2157,9 @@
                 showToast("已切换到 Edge TTS（免费在线通用语音）", "info", 2800);
               } else if (act === "open_assets") {
                 $("tabAssetsBtn")?.click();
+                $("doctorPanel")?.classList.remove("open");
+              } else if (act === "open_comfyui") {
+                $("tabComfyBtn")?.click();
                 $("doctorPanel")?.classList.remove("open");
               }
             });
@@ -2297,6 +2512,7 @@
                   <span class="meta-note">${escapeHtml(metaText)}</span>
                 </div>
                 <div class="shot-right-actions">
+                  <button class="btn-ghost btn-sm" data-act="open-comfy" title="跳转至 AI 生图/视频并带入该镜头">AI 生图/视频</button>
                   <button class="btn-ghost btn-sm" data-act="preview-l2d">试看动作</button>
                   <button class="btn-primary btn-sm" data-act="synth">重生成</button>
                 </div>
@@ -2392,6 +2608,9 @@
           } else {
             finishDelete();
           }
+        });
+        card.querySelector('[data-act="open-comfy"]')?.addEventListener("click", () => {
+          openComfyForShot(idx);
         });
         card.querySelector('[data-act="preview-l2d"]').addEventListener("click", () => {
           const shot = state.script.shots[idx];
@@ -2789,17 +3008,22 @@
     });
 
     function switchPage(page) {
-      const target = page === "assets" ? "assets" : "studio";
+      const target = page === "assets" ? "assets" : (page === "comfy" ? "comfy" : "studio");
       state.activePage = target;
       const studioEl = $("pageStudio");
       const assetsEl = $("pageAssets");
+      const comfyEl = $("pageComfy");
       const tabStudio = $("tabStudioBtn");
       const tabAssets = $("tabAssetsBtn");
+      const tabComfy = $("tabComfyBtn");
       if (studioEl) studioEl.style.display = target === "studio" ? "" : "none";
       if (assetsEl) assetsEl.style.display = target === "assets" ? "flex" : "none";
+      if (comfyEl) comfyEl.style.display = target === "comfy" ? "flex" : "none";
       if (tabStudio) tabStudio.classList.toggle("active", target === "studio");
       if (tabAssets) tabAssets.classList.toggle("active", target === "assets");
+      if (tabComfy) tabComfy.classList.toggle("active", target === "comfy");
       if (target === "assets") loadStageAssets();
+      if (target === "comfy") loadComfyPanelData();
     }
 
     function fmtBytesShort(b) {
@@ -3472,7 +3696,373 @@
 
     if ($("tabStudioBtn")) $("tabStudioBtn").addEventListener("click", () => switchPage("studio"));
     if ($("tabAssetsBtn")) $("tabAssetsBtn").addEventListener("click", () => switchPage("assets"));
+    if ($("tabComfyBtn")) $("tabComfyBtn").addEventListener("click", () => switchPage("comfy"));
     if ($("assetsBackBtn")) $("assetsBackBtn").addEventListener("click", () => switchPage("studio"));
+    if ($("comfyBackBtn")) $("comfyBackBtn").addEventListener("click", () => switchPage("studio"));
+
+    function setComfyBanner(msg, level = "warn") {
+      const el = $("comfyBanner");
+      if (!el) return;
+      el.className = `comfy-banner ${level}`;
+      el.textContent = msg;
+    }
+
+    function applyComfyRatioPreset(ratio) {
+      const isI2v = state.comfyMode === "i2v";
+      const presets = isI2v
+        ? { "9:16": [544, 960], "16:9": [960, 544], "1:1": [768, 768] }
+        : { "9:16": [832, 1216], "16:9": [1216, 832], "1:1": [1024, 1024] };
+      const pair = presets[ratio] || presets["9:16"];
+      if ($("comfyWidthInput")) $("comfyWidthInput").value = pair[0];
+      if ($("comfyHeightInput")) $("comfyHeightInput").value = pair[1];
+      document.querySelectorAll(".comfy-preset-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.comfyRatio === ratio);
+      });
+    }
+
+    function syncComfyModeUi() {
+      const mode = state.comfyMode;
+      document.querySelectorAll(".comfy-mode-btn").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.comfyMode === mode);
+      });
+      if ($("comfyCkptWrap")) $("comfyCkptWrap").style.display = mode === "i2v" ? "none" : "";
+      if ($("comfyFirstFrameWrap")) $("comfyFirstFrameWrap").style.display = mode === "t2i" ? "none" : "";
+      if ($("comfyFirstFrameLabel")) {
+        $("comfyFirstFrameLabel").textContent = mode === "i2i" ? "参考图（必选 · 来自素材库）" : "首帧图片（可选 · 来自素材库）";
+      }
+      if ($("comfyLastFrameWrap")) $("comfyLastFrameWrap").style.display = mode === "i2v" ? "" : "none";
+      if ($("comfyNegWrap")) $("comfyNegWrap").style.display = mode === "i2v" ? "none" : "";
+      if ($("comfyRatioWrap")) $("comfyRatioWrap").style.display = mode === "i2i" ? "none" : "";
+      if ($("comfySizeRow")) $("comfySizeRow").style.display = mode === "i2i" ? "none" : "";
+      if ($("comfySdxlParamsRow")) $("comfySdxlParamsRow").style.display = mode === "i2v" ? "none" : "";
+      if ($("comfyDenoiseWrap")) $("comfyDenoiseWrap").style.display = mode === "i2i" ? "" : "none";
+      if ($("comfyI2vParamsRow")) $("comfyI2vParamsRow").style.display = mode === "i2v" ? "" : "none";
+      if ($("comfyBindCatSelect")) {
+        $("comfyBindCatSelect").value = mode === "i2v" ? "video" : "image";
+        syncComfyBindPropUi();
+      }
+      const activeRatioBtn = document.querySelector(".comfy-preset-btn.active");
+      applyComfyRatioPreset(activeRatioBtn?.dataset?.comfyRatio || "9:16");
+    }
+
+    function populateComfyShotSelects() {
+      const shots = state.script?.shots || [];
+      const shotOpts = shots
+        .map((s) => `<option value="${escapeHtml(s.shot_id)}">${escapeHtml(s.shot_id)} · ${escapeHtml((s.text || "").slice(0, 12))}</option>`)
+        .join("");
+      if ($("comfyShotSelect")) {
+        const prev = $("comfyShotSelect").value || state.comfyTargetShotId || "";
+        $("comfyShotSelect").innerHTML = `<option value="">不指定镜头</option>${shotOpts}`;
+        $("comfyShotSelect").value = prev;
+      }
+      if ($("comfyBindShotSelect")) {
+        const prev = $("comfyBindShotSelect").value || state.comfyTargetShotId || (shots[0]?.shot_id || "");
+        $("comfyBindShotSelect").innerHTML = shotOpts || `<option value="">无镜头</option>`;
+        if (prev) $("comfyBindShotSelect").value = prev;
+      }
+      syncComfyBindPropUi();
+    }
+
+    function syncComfyBindPropUi() {
+      const cat = $("comfyBindCatSelect")?.value || "image";
+      const wrap = $("comfyBindPropWrap");
+      const propSel = $("comfyBindPropSelect");
+      const needProp = cat === "prop" || cat === "chibi";
+      if (wrap) wrap.style.display = needProp ? "" : "none";
+      if (!needProp || !propSel) return;
+      const sid = $("comfyBindShotSelect")?.value || "";
+      const shot = (state.script?.shots || []).find((s) => s.shot_id === sid);
+      const props = Array.isArray(shot?.props) ? shot.props : [];
+      propSel.innerHTML = props.length
+        ? props.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.id)}</option>`).join("")
+        : `<option value="">该镜头暂无 props</option>`;
+    }
+
+    function populateComfyImageLibrary() {
+      const imgExts = new Set([".png", ".jpg", ".jpeg", ".webp"]);
+      const imgs = (state.assetLibrary || []).filter((f) => imgExts.has(String(f.ext || "").toLowerCase()));
+      const opts = imgs.map((f) => `<option value="${escapeHtml(f.path)}">${escapeHtml(f.path)}</option>`).join("");
+      if ($("comfyFirstFrameSelect")) {
+        const prev = $("comfyFirstFrameSelect").value;
+        $("comfyFirstFrameSelect").innerHTML = `<option value="">${imgs.length ? "请选择素材库图片…" : "素材库暂无图片"}</option>${opts}`;
+        if (prev && imgs.some((f) => f.path === prev)) $("comfyFirstFrameSelect").value = prev;
+      }
+      if ($("comfyLastFrameSelect")) {
+        const prev = $("comfyLastFrameSelect").value;
+        $("comfyLastFrameSelect").innerHTML = `<option value="">不指定尾帧</option>${opts}`;
+        if (prev && imgs.some((f) => f.path === prev)) $("comfyLastFrameSelect").value = prev;
+      }
+    }
+
+    function renderComfyPreview(job) {
+      const box = $("comfyPreviewBox");
+      const pathEl = $("comfyPreviewPath");
+      const metaEl = $("comfyActiveJobMeta");
+      const bindBtn = $("comfyBindBtn");
+      if (!box) return;
+      if (!job) {
+        if (metaEl) metaEl.textContent = "尚未选择任务";
+        if (pathEl) pathEl.textContent = "";
+        if (bindBtn) bindBtn.disabled = true;
+        return;
+      }
+      if (metaEl) metaEl.textContent = `${job.job_id} · ${job.mode.toUpperCase()} · ${job.stage || job.status} (${job.progress || 0}%)`;
+      if (job.status === "succeeded" && job.result_url) {
+        if (job.media_type === "video") {
+          box.innerHTML = `<video src="${escapeHtml(job.result_url)}" controls autoplay loop muted playsinline></video>`;
+        } else {
+          box.innerHTML = `<img src="${escapeHtml(job.result_url)}" alt="${escapeHtml(job.result_asset_path || "生成结果")}" />`;
+        }
+        if (pathEl) pathEl.textContent = `已落盘：${job.result_asset_path}（${fmtBytesShort(job.size_bytes)}）`;
+        if (bindBtn) bindBtn.disabled = false;
+        if ($("comfyBindShotSelect") && job.shot_id) {
+          $("comfyBindShotSelect").value = job.shot_id;
+          syncComfyBindPropUi();
+        }
+        if ($("comfyBindCatSelect")) {
+          $("comfyBindCatSelect").value = job.media_type === "video" ? "video" : "image";
+          syncComfyBindPropUi();
+        }
+      } else if (job.status === "failed") {
+        box.innerHTML = `<div class="comfy-banner danger" style="max-width:95%;">${escapeHtml(job.error || job.reason || "生成失败")}</div>`;
+        if (pathEl) pathEl.textContent = "";
+        if (bindBtn) bindBtn.disabled = true;
+      } else {
+        box.innerHTML = `<div class="meta-note">任务处理中：${escapeHtml(job.stage || job.status)}（${job.progress || 0}%）…</div>`;
+        if (pathEl) pathEl.textContent = job.prompt_id ? `prompt_id: ${job.prompt_id}` : "";
+        if (bindBtn) bindBtn.disabled = true;
+      }
+    }
+
+    function renderComfyJobList() {
+      const listEl = $("comfyJobList");
+      const countEl = $("comfyJobsCount");
+      const jobs = Array.isArray(state.comfyJobs) ? state.comfyJobs : [];
+      if (countEl) countEl.textContent = `${jobs.length} 条`;
+      if (!listEl) return;
+      if (!jobs.length) {
+        listEl.innerHTML = `<div class="meta-note">暂无生成任务</div>`;
+        return;
+      }
+      const badgeCls = { succeeded: "green", failed: "red", running: "warn", queued: "neutral" };
+      listEl.innerHTML = jobs
+        .map((j) => {
+          const actCls = j.job_id === state.comfyActiveJobId ? "active" : "";
+          return `
+            <div class="comfy-job-item ${actCls}" data-comfy-job="${escapeHtml(j.job_id)}">
+              <div class="comfy-job-top">
+                <span><strong>${escapeHtml(j.mode.toUpperCase())}</strong> ${escapeHtml(j.shot_id || "全局")} · ${escapeHtml(j.stage || j.status)}</span>
+                <span class="badge ${badgeCls[j.status] || "neutral"}">${escapeHtml(j.status)} ${j.progress || 0}%</span>
+              </div>
+              <div class="meta-note" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(j.prompt || "")}</div>
+              ${j.status === "failed" ? `<div class="comfy-job-err">${escapeHtml(j.reason || j.error || "")}</div>` : ""}
+            </div>`;
+        })
+        .join("");
+      listEl.querySelectorAll("[data-comfy-job]").forEach((el) => {
+        el.addEventListener("click", () => {
+          state.comfyActiveJobId = el.dataset.comfyJob;
+          const found = state.comfyJobs.find((x) => x.job_id === state.comfyActiveJobId);
+          renderComfyJobList();
+          renderComfyPreview(found);
+        });
+      });
+    }
+
+    async function loadComfyPanelData() {
+      populateComfyShotSelects();
+      syncComfyModeUi();
+      try {
+        const pid = state.script?.project_id || "demo_sample";
+        const [stRes, libRes, jobRes] = await Promise.all([
+          fetch("/api/comfyui/status"),
+          fetch(`/api/assets/${encodeURIComponent(pid)}/library`),
+          fetch("/api/comfyui/jobs"),
+        ]);
+        if (libRes.ok) {
+          const libData = await libRes.json();
+          state.assetLibrary = Array.isArray(libData.files) ? libData.files : [];
+        }
+        populateComfyImageLibrary();
+        if (stRes.ok) {
+          const st = await stRes.json();
+          state.comfyOnline = Boolean(st.online);
+          if ($("comfyUrlNote")) $("comfyUrlNote").textContent = st.base_url || "http://127.0.0.1:8188";
+          const badge = $("comfyStatusBadge");
+          if (badge) {
+            badge.className = st.online ? "badge green" : "badge warn";
+            badge.textContent = st.online ? `在线 · ${(st.checkpoints || []).length} 底模` : "未启动（不影响 2D 舞台）";
+          }
+          const ckptSel = $("comfyCkptSelect");
+          const ckpts = Array.isArray(st.checkpoints) ? st.checkpoints : [];
+          if (ckptSel) {
+            ckptSel.innerHTML = ckpts.length
+              ? ckpts.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("")
+              : `<option value="">${st.online ? "checkpoints/ 为空" : "未检测到在线底模"}</option>`;
+          }
+          if (st.online) {
+            const gpuTxt = st.gpu ? `${st.gpu.name}（可用 ${st.gpu.vram_free_mb}/${st.gpu.vram_total_mb} MB）` : "已连接";
+            setComfyBanner(`ComfyUI 已在线：${gpuTxt}。可用模式：T2I / I2I / MiniMax H3 I2V。`, "ok");
+          } else {
+            setComfyBanner("未启动本地 ComfyUI（默认端口 8188），不影响 2D 舞台与配音。如需生图/视频请先启动 ComfyUI 再点「刷新状态与素材」。", "warn");
+          }
+        }
+        if (jobRes.ok) {
+          const jdata = await jobRes.json();
+          state.comfyJobs = Array.isArray(jdata.jobs) ? jdata.jobs : [];
+          if (!state.comfyActiveJobId && state.comfyJobs.length) {
+            state.comfyActiveJobId = state.comfyJobs[0].job_id;
+          }
+          renderComfyJobList();
+          renderComfyPreview(state.comfyJobs.find((j) => j.job_id === state.comfyActiveJobId) || null);
+        }
+      } catch (err) {
+        setComfyBanner(`探测 ComfyUI 失败：${err.message}`, "danger");
+      }
+    }
+
+    function startComfyJobPolling(jobId) {
+      if (state.comfyPollTimer) clearInterval(state.comfyPollTimer);
+      state.comfyPollTimer = setInterval(async () => {
+        try {
+          const [jr, listRes] = await Promise.all([
+            fetch(`/api/comfyui/jobs/${encodeURIComponent(jobId)}`),
+            fetch("/api/comfyui/jobs"),
+          ]);
+          if (listRes.ok) {
+            const ld = await listRes.json();
+            state.comfyJobs = Array.isArray(ld.jobs) ? ld.jobs : [];
+          }
+          if (jr.ok) {
+            const job = await jr.json();
+            if (state.comfyActiveJobId === job.job_id) renderComfyPreview(job);
+            renderComfyJobList();
+            if (job.status === "succeeded" || job.status === "failed") {
+              clearInterval(state.comfyPollTimer);
+              state.comfyPollTimer = null;
+              if (job.status === "succeeded") {
+                showToast(`AI 生成完成：${job.result_asset_path}`, "ok", 3400);
+                loadComfyPanelData();
+              } else {
+                showToast(`AI 生成失败：${job.reason || job.error}`, "danger", 4600);
+              }
+            }
+          }
+        } catch {}
+      }, 1200);
+    }
+
+    function openComfyForShot(shotIdx) {
+      const shot = state.script?.shots?.[shotIdx];
+      if (!shot) return;
+      state.comfyTargetShotId = shot.shot_id;
+      const isI2v = String(shot.visual_mode || "").toLowerCase() === "comfy_i2v";
+      state.comfyMode = isI2v ? "i2v" : "t2i";
+      switchPage("comfy");
+      if ($("comfyShotSelect")) $("comfyShotSelect").value = shot.shot_id;
+      if ($("comfyBindShotSelect")) $("comfyBindShotSelect").value = shot.shot_id;
+      if ($("comfyPromptInput") && !$("comfyPromptInput").value.trim()) {
+        $("comfyPromptInput").value = (shot.motion_prompt || shot.text || "").trim();
+      }
+      if (shot.image && $("comfyFirstFrameSelect")) {
+        $("comfyFirstFrameSelect").value = shot.image;
+      }
+      syncComfyBindPropUi();
+    }
+
+    document.querySelectorAll(".comfy-mode-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.comfyMode = btn.dataset.comfyMode || "t2i";
+        syncComfyModeUi();
+      });
+    });
+    document.querySelectorAll(".comfy-preset-btn").forEach((btn) => {
+      btn.addEventListener("click", () => applyComfyRatioPreset(btn.dataset.comfyRatio || "9:16"));
+    });
+    if ($("comfyRefreshBtn")) $("comfyRefreshBtn").addEventListener("click", () => { loadComfyPanelData(); loadDoctorStatus(); });
+    if ($("comfyBindShotSelect")) $("comfyBindShotSelect").addEventListener("change", syncComfyBindPropUi);
+    if ($("comfyBindCatSelect")) $("comfyBindCatSelect").addEventListener("change", syncComfyBindPropUi);
+    if ($("comfySubmitBtn")) {
+      $("comfySubmitBtn").addEventListener("click", async () => {
+        const prompt = ($("comfyPromptInput")?.value || "").trim();
+        if (!prompt) {
+          setComfyBanner("请先填写正向提示词（Prompt）后再提交。", "warn");
+          return;
+        }
+        const seedRaw = ($("comfySeedInput")?.value || "").trim();
+        const body = {
+          mode: state.comfyMode,
+          project_id: state.script?.project_id || "demo_sample",
+          shot_id: $("comfyShotSelect")?.value || null,
+          prompt,
+          negative_prompt: $("comfyNegInput")?.value || "",
+          checkpoint: $("comfyCkptSelect")?.value || null,
+          first_frame_asset: state.comfyMode === "t2i" ? null : ($("comfyFirstFrameSelect")?.value || null),
+          last_frame_asset: state.comfyMode === "i2v" ? ($("comfyLastFrameSelect")?.value || null) : null,
+          width: Number($("comfyWidthInput")?.value || 832),
+          height: Number($("comfyHeightInput")?.value || 1216),
+          steps: Number($("comfyStepsInput")?.value || 28),
+          cfg: Number($("comfyCfgInput")?.value || 5.5),
+          denoise: Number($("comfyDenoiseInput")?.value || 0.65),
+          duration_sec: Number($("comfyDurationSelect")?.value || 5),
+          turbo_steps: Number($("comfyTurboStepsSelect")?.value || 4),
+          enable_upscale: Boolean($("comfyUpscaleCheck")?.checked),
+          seed: seedRaw !== "" ? Number(seedRaw) : null,
+        };
+        const btn = $("comfySubmitBtn");
+        btn.disabled = true;
+        try {
+          const res = await fetch("/api/comfyui/generate", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          const payload = await res.json();
+          if (!res.ok) {
+            const msg = formatApiError(payload, "提交生成失败");
+            setComfyBanner(msg, "danger");
+            showToast(msg, "danger", 4800);
+            return;
+          }
+          state.comfyActiveJobId = payload.job_id;
+          setComfyBanner(`已提交任务 ${payload.job_id}，正在等待 ComfyUI 推理与拉取产物…`, "ok");
+          showToast(`已提交 ComfyUI 任务 ${payload.job_id}`, "info", 2400);
+          startComfyJobPolling(payload.job_id);
+        } catch (err) {
+          setComfyBanner(`请求异常：${err.message}`, "danger");
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    }
+    if ($("comfyBindBtn")) {
+      $("comfyBindBtn").addEventListener("click", async () => {
+        const job = state.comfyJobs.find((j) => j.job_id === state.comfyActiveJobId);
+        if (!job || !job.result_asset_path || !state.script?.project_id) return;
+        const cat = $("comfyBindCatSelect")?.value || "image";
+        const sid = $("comfyBindShotSelect")?.value || null;
+        const pid = (cat === "prop" || cat === "chibi") ? ($("comfyBindPropSelect")?.value || null) : null;
+        try {
+          const res = await fetch(`/api/assets/${encodeURIComponent(state.script.project_id)}/bind`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              asset_path: job.result_asset_path,
+              category: cat,
+              shot_id: sid,
+              prop_id: pid,
+              script_name: state.scriptName,
+            }),
+          });
+          const payload = await res.json();
+          if (!res.ok) throw new Error(formatApiError(payload, "绑定失败"));
+          if (payload.script) state.script = payload.script;
+          showToast(`已将 ${job.result_asset_path} 绑定到 ${sid || "全局"} (${cat})`, "ok", 3200);
+        } catch (err) {
+          showToast(`绑定失败：${err.message}`, "danger", 4400);
+        }
+      });
+    }
     if ($("assetsRefreshBtn")) $("assetsRefreshBtn").addEventListener("click", () => loadStageAssets());
     if ($("assetsSyncAudioBtn")) {
       $("assetsSyncAudioBtn").addEventListener("click", async () => {

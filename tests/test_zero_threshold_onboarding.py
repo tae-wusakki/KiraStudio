@@ -107,7 +107,7 @@ def test_api_doctor_structure_and_onboarding_ui_fixes(tmp_path: Path, monkeypatc
     data = r_doc.json()
     assert data["status"] in {"ok", "warn", "error"}
     checks = data["checks"]
-    assert [c["key"] for c in checks] == ["tts_engine", "live2d_assets", "ffmpeg", "remotion"]
+    assert [c["key"] for c in checks] == ["tts_engine", "live2d_assets", "ffmpeg", "remotion", "comfyui"]
     for item in checks:
         assert item["status"] in {"ok", "warn", "error"}
         assert isinstance(item["summary"], str) and item["summary"]
@@ -124,6 +124,8 @@ def test_api_doctor_structure_and_onboarding_ui_fixes(tmp_path: Path, monkeypatc
     html = r_html.text
     assert 'option value="mock"' not in html
     assert "doctorLights" in html
+    assert "dot_comfyui" in html
+    assert "pageComfy" in html
     assert "doctorPanel" in html
     assert "edgeTtsBanner" in html
     assert "onboardingStrip" in html
