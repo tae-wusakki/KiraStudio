@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kira-studio"
-version = "0.1.0"
+version = "0.1.1"
 description = "KiraStudio: Pluggable anime manzai / character dialogue automation pipeline (GPT-SoVITS + Remotion 9:16 + DaVinci Resolve)"
 readme = "README.md"
 license = {text = "MIT"}
