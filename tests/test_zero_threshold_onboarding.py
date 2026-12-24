@@ -128,7 +128,12 @@ def test_api_doctor_structure_and_onboarding_ui_fixes(tmp_path: Path, monkeypatc
     assert "pageComfy" in html
     assert "doctorPanel" in html
     assert "edgeTtsBanner" in html
-    assert "onboardingStrip" in html
+    assert "onboardingStrip" not in html
+    assert "onboarding-strip" not in html
+    assert 'id="onboardingModal"' in html
     assert "onboardingHelpBtn" in html
+    assert "onboardingDismissBtn" in html
+    assert "onboardingStartBtn" in html
+    assert "kirastudio_hide_onboarding_v1" in html
     assert "min-width: 96px" in html
     assert 'renderStageLayoutEditor();\n        setDirty(true);' in html

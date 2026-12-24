@@ -1100,27 +1100,67 @@
     }
     [data-theme="light"] .edge-banner-inline { color: #b45309; background: #fef3c7; }
     .edge-banner-inline.show { display: inline-flex; }
-    .onboarding-strip {
-      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-      margin-bottom: 12px; padding: 9px 14px; border-radius: 12px;
-      border: 1px solid var(--border); background: var(--panel);
+    /* Frosted Glass Onboarding Modal */
+    .onboarding-backdrop {
+      position: fixed; inset: 0;
+      background: rgba(6, 9, 16, 0.64);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      z-index: 125;
+      display: none; align-items: center; justify-content: center; padding: 18px;
     }
-    .onboarding-strip.hidden { display: none; }
-    .onboarding-steps {
-      display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--text-soft);
+    .onboarding-backdrop.open { display: flex; animation: pickerFadeIn 0.16s var(--ease-out-quint); }
+    .onboarding-modal {
+      width: min(680px, 100%); max-height: 88vh; background: var(--panel); color: var(--text);
+      border: 1px solid var(--border-strong); border-radius: 14px;
+      display: flex; flex-direction: column; overflow: hidden;
+      box-shadow: var(--surface-highlight), 0 28px 72px rgba(0, 0, 0, 0.48);
+      animation: pickerPopIn 0.2s var(--ease-out-quint);
     }
-    .onboarding-step {
-      display: inline-flex; align-items: center; gap: 6px;
+    .onboarding-head {
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+      padding: 15px 18px 12px; border-bottom: 1px solid var(--border);
     }
-    .onboarding-idx {
-      width: 18px; height: 18px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
-      font-size: 10.5px; font-weight: 800; background: var(--bg-subtle); border: 1px solid var(--border-strong); color: var(--text);
+    .onboarding-head h3 { margin: 0; font-size: 15.5px; font-weight: 750; }
+    .onboarding-head p { margin: 3px 0 0; font-size: 12px; color: var(--muted); }
+    .onboarding-body { padding: 16px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+    .onboarding-grid {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
     }
-    .onboarding-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
-    .help-icon-btn {
-      width: 28px; height: 28px; padding: 0; border-radius: 999px;
-      display: inline-flex; align-items: center; justify-content: center;
-      font-weight: 800; font-size: 13px;
+    .onboarding-card {
+      padding: 12px 13px; border-radius: 10px;
+      background: var(--panel-2); border: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .onboarding-card-head { display: flex; align-items: center; gap: 8px; }
+    .onboarding-step-num {
+      width: 22px; height: 22px; border-radius: 6px; flex-shrink: 0;
+      display: grid; place-items: center; font-size: 11px; font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      background: var(--accent-soft); color: var(--accent);
+    }
+    .onboarding-card strong { font-size: 13px; font-weight: 700; color: var(--text); }
+    .onboarding-card p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-soft); }
+    .onboarding-shortcuts {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+      padding: 9px 12px; border-radius: 9px;
+      background: var(--bg-subtle); border: 1px solid var(--border);
+      font-size: 11.5px; color: var(--muted);
+    }
+    .onboarding-shortcuts kbd {
+      display: inline-block; padding: 1px 6px; border-radius: 5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 10.5px; font-weight: 650; color: var(--text);
+      background: var(--panel); border: 1px solid var(--border-strong);
+      margin-right: 4px;
+    }
+    .onboarding-foot {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+      padding: 11px 18px; border-top: 1px solid var(--border); background: var(--bg-subtle);
+    }
+    .onboarding-foot-actions { display: inline-flex; align-items: center; gap: 8px; }
+    @media (max-width: 600px) {
+      .onboarding-grid { grid-template-columns: 1fr; }
     }
 
     /* ComfyUI AI Image/Video Workbench */
@@ -1588,12 +1628,6 @@
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: 11px; color: var(--text-soft);
     }
-    .onboarding-strip {
-      margin-bottom: 0; padding: 6px 12px; border-radius: var(--radius-md);
-      background: var(--panel); border: 1px solid var(--border);
-    }
-    .onboarding-steps { font-size: 11.5px; gap: 8px; }
-    .onboarding-idx { width: 16px; height: 16px; font-size: 10px; }
     .doctor-panel { margin-bottom: 0; }
     .edge-banner { margin-bottom: 0; }
 
@@ -1836,22 +1870,6 @@
           </div>
           <button type="button" class="btn-ghost btn-sm" id="switchLocalGptBtn">切回本地 GPT-SoVITS</button>
         </div>
-
-        <section class="onboarding-strip" id="onboardingStrip" aria-label="新手 4 步入门引导">
-          <div class="onboarding-steps">
-            <span class="onboarding-step"><span class="onboarding-idx">1</span>点右上角「环境」体检</span>
-            <span class="meta-note">→</span>
-            <span class="onboarding-step"><span class="onboarding-idx">2</span>选台本编排分镜</span>
-            <span class="meta-note">→</span>
-            <span class="onboarding-step"><span class="onboarding-idx">3</span>单句试听抽卡</span>
-            <span class="meta-note">→</span>
-            <span class="onboarding-step"><span class="onboarding-idx">4</span>左侧切「舞台」/「AI 生图」并合成</span>
-          </div>
-          <div class="onboarding-actions">
-            <button type="button" class="btn-ghost btn-sm" id="onboardingCollapseBtn">收起</button>
-            <button type="button" class="btn-ghost btn-sm" id="onboardingDismissBtn">不再显示</button>
-          </div>
-        </section>
 
         <!-- Compact Single-Row Action Toolbar + Inline Job Status (replaces 4 large cards) -->
         <section class="action-bar" id="jobStrip" aria-label="制片操作工具栏与任务进度">
@@ -2390,6 +2408,62 @@
     </div>
   </div>
 
+  <div id="onboardingModal" class="onboarding-backdrop" role="dialog" aria-modal="true" aria-label="新手快速上手" aria-hidden="true">
+    <div class="onboarding-modal">
+      <div class="onboarding-head">
+        <div>
+          <h3>KiraStudio 快速上手</h3>
+          <p>4 步完成剧本配音、舞台素材核对与 AI 画面生成，随时可从左下角「?」重新打开。</p>
+        </div>
+        <button type="button" class="btn-ghost btn-icon" id="onboardingCloseBtn" title="关闭 (Esc)" aria-label="关闭">×</button>
+      </div>
+      <div class="onboarding-body">
+        <div class="onboarding-grid">
+          <div class="onboarding-card">
+            <div class="onboarding-card-head">
+              <span class="onboarding-step-num">1</span>
+              <strong>检查右上角「环境状态」</strong>
+            </div>
+            <p>确认配音 / Live2D / FFmpeg / Remotion / ComfyUI 就绪情况，缺项可按提示复制命令或一键修复。</p>
+          </div>
+          <div class="onboarding-card">
+            <div class="onboarding-card-head">
+              <span class="onboarding-step-num">2</span>
+              <strong>配音抽卡</strong>
+            </div>
+            <p>在「配音」页编辑台词并试听，支持 Edge TTS 免费在线体验与本地 GPT-SoVITS 角色克隆，支持多版本抽卡采用。</p>
+          </div>
+          <div class="onboarding-card">
+            <div class="onboarding-card-head">
+              <span class="onboarding-step-num">3</span>
+              <strong>舞台素材与摆位</strong>
+            </div>
+            <p>在「舞台」页用缩略图浏览器挑选素材，在摆位预览中调角色表情、动作与镜头运镜。</p>
+          </div>
+          <div class="onboarding-card">
+            <div class="onboarding-card-head">
+              <span class="onboarding-step-num">4</span>
+              <strong>AI 生图 / 视频（可选）</strong>
+            </div>
+            <p>在「AI 生图」页直连本地 ComfyUI 生成底图或动态视频，实时看进度并一键绑定到镜头。</p>
+          </div>
+        </div>
+        <div class="onboarding-shortcuts">
+          <span><kbd>Ctrl+S</kbd>保存剧本</span>
+          <span><kbd>Alt+1/2/3</kbd>切换视图</span>
+          <span><kbd>Esc</kbd>关闭弹窗</span>
+        </div>
+      </div>
+      <div class="onboarding-foot">
+        <span class="meta-note">关闭后可在左侧导航栏底部点击「?」随时查看</span>
+        <div class="onboarding-foot-actions">
+          <button type="button" class="btn-ghost btn-sm" id="onboardingDismissBtn">不再自动弹出</button>
+          <button type="button" class="btn-primary btn-sm" id="onboardingStartBtn">开始使用</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="toastStack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
 
   <script>
@@ -2835,10 +2909,25 @@
     }
 
     const ONBOARDING_STORAGE_KEY = "kirastudio_hide_onboarding_v1";
+    function isOnboardingModalOpen() {
+      return Boolean($("onboardingModal")?.classList.contains("open"));
+    }
+    function openOnboardingModal() {
+      const modal = $("onboardingModal");
+      if (!modal) return;
+      modal.classList.add("open");
+      modal.setAttribute("aria-hidden", "false");
+    }
+    function closeOnboardingModal() {
+      const modal = $("onboardingModal");
+      if (!modal) return;
+      modal.classList.remove("open");
+      modal.setAttribute("aria-hidden", "true");
+    }
     function syncOnboardingInitial() {
       let hidden = false;
       try { hidden = localStorage.getItem(ONBOARDING_STORAGE_KEY) === "1"; } catch {}
-      $("onboardingStrip")?.classList.toggle("hidden", hidden);
+      if (!hidden) openOnboardingModal();
     }
 
     async function loadState(scriptName = null, keepProgress = false) {
@@ -3440,6 +3529,10 @@
         if (e.key === "3") { e.preventDefault(); switchPage("comfy"); return; }
       }
       if (e.key === "Escape") {
+        if (isOnboardingModalOpen()) {
+          closeOnboardingModal();
+          return;
+        }
         const docPanel = $("doctorPanel");
         if (docPanel && docPanel.classList.contains("open") && !pickerState.open && !isLive2dDrawerOpen()) {
           docPanel.classList.remove("open");
@@ -5107,15 +5200,18 @@
     });
     $("doctorCloseBtn")?.addEventListener("click", () => $("doctorPanel")?.classList.remove("open"));
     $("doctorRefreshBtn")?.addEventListener("click", () => loadDoctorStatus());
-    $("onboardingCollapseBtn")?.addEventListener("click", () => $("onboardingStrip")?.classList.add("hidden"));
+    $("onboardingCloseBtn")?.addEventListener("click", closeOnboardingModal);
+    $("onboardingStartBtn")?.addEventListener("click", closeOnboardingModal);
+    $("onboardingModal")?.addEventListener("click", (e) => {
+      if (e.target === $("onboardingModal")) closeOnboardingModal();
+    });
     $("onboardingDismissBtn")?.addEventListener("click", () => {
       try { localStorage.setItem(ONBOARDING_STORAGE_KEY, "1"); } catch {}
-      $("onboardingStrip")?.classList.add("hidden");
-      showToast("已隐藏新手引导，可随时点顶栏 ? 重新打开", "info", 2800);
+      closeOnboardingModal();
+      showToast("已关闭自动弹出，可随时点左下角 ? 重新打开", "info", 2800);
     });
     $("onboardingHelpBtn")?.addEventListener("click", () => {
-      try { localStorage.removeItem(ONBOARDING_STORAGE_KEY); } catch {}
-      $("onboardingStrip")?.classList.remove("hidden");
+      openOnboardingModal();
     });
 
     syncThemeBtnLabel();
