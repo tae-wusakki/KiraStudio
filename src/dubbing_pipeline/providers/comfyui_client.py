@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import asyncio
+import base64
 import hashlib
 import json
 import os
+import struct
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
@@ -42,8 +47,12 @@ __all__ = [
     "build_sdxl_i2i_workflow",
     "build_sdxl_t2i_workflow",
     "build_visual_cache_key",
+    "encode_ws_client_frame",
     "find_output_media",
+    "parse_comfyui_ws_message",
     "plan_highlight_jobs",
+    "read_ws_frame",
+    "watch_prompt_ws",
 ]
 
 
@@ -172,6 +181,230 @@ def find_output_media(history_entry: dict[str, Any]) -> list[dict[str, str]]:
                     }
                 )
     return found
+
+
+_WS_MAGIC_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+
+def encode_ws_client_frame(opcode: int, payload: bytes = b"") -> bytes:
+    """Build a masked RFC 6455 client-to-server WebSocket frame using stdlib only."""
+    first_byte = 0x80 | (opcode & 0x0F)
+    length = len(payload)
+    mask_key = os.urandom(4)
+    if length < 126:
+        header = struct.pack("!BB", first_byte, 0x80 | length)
+    elif length < 65536:
+        header = struct.pack("!BBH", first_byte, 0x80 | 126, length)
+    else:
+        header = struct.pack("!BBQ", first_byte, 0x80 | 127, length)
+    masked = bytes(b ^ mask_key[i & 3] for i, b in enumerate(payload))
+    return header + mask_key + masked
+
+
+async def read_ws_frame(reader: asyncio.StreamReader) -> tuple[bool, int, bytes]:
+    """Read a single RFC 6455 WebSocket frame from ``reader``."""
+    head = await reader.readexactly(2)
+    b0, b1 = head[0], head[1]
+    fin = bool(b0 & 0x80)
+    opcode = b0 & 0x0F
+    is_masked = bool(b1 & 0x80)
+    length = b1 & 0x7F
+    if length == 126:
+        (length,) = struct.unpack("!H", await reader.readexactly(2))
+    elif length == 127:
+        (length,) = struct.unpack("!Q", await reader.readexactly(8))
+    mask_key = await reader.readexactly(4) if is_masked else b""
+    payload = await reader.readexactly(length) if length > 0 else b""
+    if is_masked:
+        payload = bytes(b ^ mask_key[i & 3] for i, b in enumerate(payload))
+    return fin, opcode, payload
+
+
+def parse_comfyui_ws_message(
+    raw_text: str,
+    prompt_id: str,
+    node_types: dict[str, str] | None = None,
+) -> dict[str, Any] | None:
+    """Parse a ComfyUI ``/ws`` JSON message into a normalized progress event dict."""
+    try:
+        msg = json.loads(raw_text)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(msg, dict):
+        return None
+    mtype = msg.get("type")
+    data = msg.get("data")
+    if not isinstance(data, dict):
+        return None
+    msg_pid = data.get("prompt_id")
+    if msg_pid is not None and str(msg_pid) != str(prompt_id):
+        return None
+
+    nt_map = node_types or {}
+    if mtype == "executing":
+        node_val = data.get("node")
+        if node_val is None:
+            return {"event": "executing", "done": True, "node": None, "node_type": None}
+        node_id = str(node_val)
+        return {
+            "event": "executing",
+            "done": False,
+            "node": node_id,
+            "node_type": nt_map.get(node_id) or node_id,
+        }
+    if mtype == "progress":
+        val = int(data.get("value") or 0)
+        mx = int(data.get("max") or 0)
+        node_val = data.get("node")
+        node_id = str(node_val) if node_val is not None else None
+        pct = max(0, min(100, round(val / mx * 100))) if mx > 0 else None
+        return {
+            "event": "progress",
+            "value": val,
+            "max": mx,
+            "progress_pct": pct,
+            "node": node_id,
+            "node_type": (nt_map.get(node_id) or node_id) if node_id else None,
+        }
+    if mtype == "progress_state":
+        nodes = data.get("nodes")
+        if not isinstance(nodes, dict):
+            return None
+        for nid, ninfo in nodes.items():
+            if not isinstance(ninfo, dict):
+                continue
+            state_str = str(ninfo.get("state") or "")
+            val = int(ninfo.get("value") or 0)
+            mx = int(ninfo.get("max") or 0)
+            if state_str in ("running", "in_progress") or (mx > 0 and 0 < val < mx):
+                node_id = str(nid)
+                pct = max(0, min(100, round(val / mx * 100))) if mx > 0 else None
+                return {
+                    "event": "progress_state",
+                    "value": val,
+                    "max": mx,
+                    "progress_pct": pct,
+                    "node": node_id,
+                    "node_type": nt_map.get(node_id) or node_id,
+                }
+        return None
+    if mtype == "execution_error":
+        node_val = data.get("node_id")
+        node_id = str(node_val) if node_val is not None else None
+        node_type = str(data.get("node_type") or (nt_map.get(node_id) if node_id else "") or "")
+        exc_msg = str(data.get("exception_message") or "ComfyUI 执行出错")
+        return {
+            "event": "execution_error",
+            "node": node_id,
+            "node_type": node_type or None,
+            "message": exc_msg,
+        }
+    return None
+
+
+async def watch_prompt_ws(
+    base_url: str,
+    client_id: str,
+    prompt_id: str,
+    node_types: dict[str, str],
+    on_event: Callable[[dict[str, Any]], None],
+    stop_event: asyncio.Event,
+    timeout_sec: float = 5.0,
+) -> bool:
+    """Subscribe to ComfyUI ``/ws?clientId=...`` via stdlib RFC 6455 client.
+
+    Returns ``True`` if handshake succeeded and events were monitored, or ``False``
+    on any connection/protocol error so callers can fall back to HTTP polling.
+    """
+    parsed = urlparse(base_url)
+    host = parsed.hostname or "127.0.0.1"
+    use_ssl = parsed.scheme in ("https", "wss")
+    port = parsed.port or (443 if use_ssl else 80)
+    prefix = parsed.path.rstrip("/")
+    ws_path = f"{prefix}/ws?clientId={client_id}"
+    host_header = f"{host}:{port}" if parsed.port else host
+    ws_key = base64.b64encode(os.urandom(16)).decode("ascii")
+    expected_accept = base64.b64encode(
+        hashlib.sha1((ws_key + _WS_MAGIC_GUID).encode("ascii")).digest()
+    ).decode("ascii")
+
+    writer: asyncio.StreamWriter | None = None
+    try:
+        reader, writer = await asyncio.wait_for(
+            asyncio.open_connection(host, port, ssl=use_ssl if use_ssl else None),
+            timeout=timeout_sec,
+        )
+        req = (
+            f"GET {ws_path} HTTP/1.1\r\n"
+            f"Host: {host_header}\r\n"
+            f"Upgrade: websocket\r\n"
+            f"Connection: Upgrade\r\n"
+            f"Sec-WebSocket-Key: {ws_key}\r\n"
+            f"Sec-WebSocket-Version: 13\r\n"
+            f"\r\n"
+        )
+        writer.write(req.encode("ascii"))
+        await writer.drain()
+
+        header_bytes = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=timeout_sec)
+        header_lines = header_bytes.decode("latin-1").split("\r\n")
+        if not header_lines or " 101 " not in header_lines[0]:
+            return False
+        headers: dict[str, str] = {}
+        for line in header_lines[1:]:
+            if ":" in line:
+                k, v = line.split(":", 1)
+                headers[k.strip().lower()] = v.strip()
+        if headers.get("sec-websocket-accept") != expected_accept:
+            return False
+
+        frag_chunks: list[bytes] = []
+        while not stop_event.is_set():
+            try:
+                fin, opcode, payload = await asyncio.wait_for(read_ws_frame(reader), timeout=0.5)
+            except asyncio.TimeoutError:
+                continue
+            if opcode == 0x8:  # close
+                break
+            if opcode == 0x9:  # ping -> pong
+                writer.write(encode_ws_client_frame(0xA, payload))
+                await writer.drain()
+                continue
+            if opcode == 0x2:  # binary preview frames ignored
+                continue
+            if opcode == 0x1:  # text
+                if fin:
+                    ev = parse_comfyui_ws_message(
+                        payload.decode("utf-8", errors="replace"),
+                        prompt_id,
+                        node_types=node_types,
+                    )
+                    if ev is not None:
+                        on_event(ev)
+                        if ev.get("event") == "executing" and ev.get("done"):
+                            break
+                else:
+                    frag_chunks = [payload]
+            elif opcode == 0x0 and frag_chunks:  # continuation
+                frag_chunks.append(payload)
+                if fin:
+                    full_text = b"".join(frag_chunks).decode("utf-8", errors="replace")
+                    frag_chunks = []
+                    ev = parse_comfyui_ws_message(full_text, prompt_id, node_types=node_types)
+                    if ev is not None:
+                        on_event(ev)
+                        if ev.get("event") == "executing" and ev.get("done"):
+                            break
+        return True
+    except (OSError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, asyncio.TimeoutError, ValueError):
+        return False
+    finally:
+        if writer is not None:
+            try:
+                writer.close()
+                await writer.wait_closed()
+            except OSError:
+                pass
 
 
 def _summarize_gpu_info(stats: dict[str, Any]) -> dict[str, Any] | None:

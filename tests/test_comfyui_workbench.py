@@ -22,7 +22,11 @@ from dubbing_pipeline.providers.comfyui_client import (
     build_minimax_h3_i2v_workflow,
     build_sdxl_i2i_workflow,
     build_sdxl_t2i_workflow,
+    encode_ws_client_frame,
     find_output_media,
+    parse_comfyui_ws_message,
+    read_ws_frame,
+    watch_prompt_ws,
 )
 from dubbing_pipeline.web.app import create_app
 
@@ -386,3 +390,199 @@ def test_web_comfyui_online_t2i_i2i_i2v_and_bind(tmp_path: Path) -> None:
         bad_client = ComfyUIVisualProvider(base_url="http://127.0.0.1:8188")
         bad_client._client = lambda t: httpx.Client(transport=bad_transport, timeout=t)  # type: ignore[method-assign]
         bad_client.queue_prompt({})
+
+
+def test_ws_frame_codec_and_message_parser() -> None:
+    import asyncio
+    import struct
+
+    # Roundtrip short & >125B client masked frames via StreamReader
+    async def _roundtrip(payload: bytes) -> bytes:
+        frame = encode_ws_client_frame(0x1, payload)
+        reader = asyncio.StreamReader()
+        reader.feed_data(frame)
+        reader.feed_eof()
+        fin, opcode, got = await read_ws_frame(reader)
+        assert fin is True and opcode == 0x1
+        return got
+
+    short_msg = b'{"type":"progress","data":{"value":3,"max":10}}'
+    long_msg = b"x" * 300
+    assert asyncio.run(_roundtrip(short_msg)) == short_msg
+    assert asyncio.run(_roundtrip(long_msg)) == long_msg
+
+    # Unmasked server frame (>125B)
+    srv_payload = b"y" * 200
+    srv_frame = struct.pack("!BBH", 0x81, 126, len(srv_payload)) + srv_payload
+
+    async def _read_unmasked() -> bytes:
+        reader = asyncio.StreamReader()
+        reader.feed_data(srv_frame)
+        reader.feed_eof()
+        fin, opcode, got = await read_ws_frame(reader)
+        assert fin is True and opcode == 0x1
+        return got
+
+    assert asyncio.run(_read_unmasked()) == srv_payload
+
+    node_types = {"5": "KSampler", "1": "CheckpointLoaderSimple"}
+    ev_exec = parse_comfyui_ws_message(
+        json.dumps({"type": "executing", "data": {"node": "5", "prompt_id": "p1"}}),
+        "p1",
+        node_types=node_types,
+    )
+    assert ev_exec == {"event": "executing", "done": False, "node": "5", "node_type": "KSampler"}
+
+    ev_other = parse_comfyui_ws_message(
+        json.dumps({"type": "executing", "data": {"node": "5", "prompt_id": "other"}}),
+        "p1",
+        node_types=node_types,
+    )
+    assert ev_other is None
+
+    ev_prog = parse_comfyui_ws_message(
+        json.dumps({"type": "progress", "data": {"value": 12, "max": 28, "node": "5", "prompt_id": "p1"}}),
+        "p1",
+        node_types=node_types,
+    )
+    assert ev_prog == {
+        "event": "progress",
+        "value": 12,
+        "max": 28,
+        "progress_pct": 43,
+        "node": "5",
+        "node_type": "KSampler",
+    }
+
+    ev_state = parse_comfyui_ws_message(
+        json.dumps(
+            {
+                "type": "progress_state",
+                "data": {"prompt_id": "p1", "nodes": {"5": {"state": "running", "value": 7, "max": 28}}},
+            }
+        ),
+        "p1",
+        node_types=node_types,
+    )
+    assert ev_state is not None and ev_state["progress_pct"] == 25 and ev_state["node_type"] == "KSampler"
+
+    ev_err = parse_comfyui_ws_message(
+        json.dumps(
+            {
+                "type": "execution_error",
+                "data": {"prompt_id": "p1", "node_id": "5", "node_type": "KSampler", "exception_message": "OOM"},
+            }
+        ),
+        "p1",
+        node_types=node_types,
+    )
+    assert ev_err == {"event": "execution_error", "node": "5", "node_type": "KSampler", "message": "OOM"}
+
+    ev_done = parse_comfyui_ws_message(
+        json.dumps({"type": "executing", "data": {"node": None, "prompt_id": "p1"}}),
+        "p1",
+        node_types=node_types,
+    )
+    assert ev_done == {"event": "executing", "done": True, "node": None, "node_type": None}
+
+
+def test_ws_progress_end_to_end_and_ui_contracts(tmp_path: Path) -> None:
+    import asyncio
+    import base64
+    import hashlib
+    import struct
+
+    def _ws_server_text(text: str) -> bytes:
+        raw = text.encode("utf-8")
+        if len(raw) < 126:
+            return struct.pack("!BB", 0x81, len(raw)) + raw
+        return struct.pack("!BBH", 0x81, 126, len(raw)) + raw
+
+    async def _run_ws_and_client() -> tuple[bool, list[dict[str, Any]], bool]:
+        got_pong = False
+
+        async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            nonlocal got_pong
+            try:
+                hdr = (await reader.readuntil(b"\r\n\r\n")).decode("latin-1")
+                key = ""
+                for line in hdr.split("\r\n"):
+                    if line.lower().startswith("sec-websocket-key:"):
+                        key = line.split(":", 1)[1].strip()
+                accept = base64.b64encode(
+                    hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode("ascii")).digest()
+                ).decode("ascii")
+                writer.write(
+                    (
+                        "HTTP/1.1 101 Switching Protocols\r\n"
+                        "Upgrade: websocket\r\n"
+                        "Connection: Upgrade\r\n"
+                        f"Sec-WebSocket-Accept: {accept}\r\n\r\n"
+                    ).encode("ascii")
+                )
+                await writer.drain()
+
+                # Send ping first and verify pong reply
+                writer.write(struct.pack("!BB", 0x89, 2) + b"hi")
+                await writer.drain()
+                _, op, p_data = await asyncio.wait_for(read_ws_frame(reader), timeout=3.0)
+                if op == 0xA and p_data == b"hi":
+                    got_pong = True
+
+                msgs = [
+                    {"type": "executing", "data": {"node": "5", "prompt_id": "p_ws"}},
+                    {"type": "progress", "data": {"value": 14, "max": 28, "node": "5", "prompt_id": "p_ws"}},
+                    {"type": "executing", "data": {"node": None, "prompt_id": "p_ws"}},
+                ]
+                for m in msgs:
+                    writer.write(_ws_server_text(json.dumps(m)))
+                    await writer.drain()
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
+        srv = await asyncio.start_server(_handle, "127.0.0.1", 0)
+        port = srv.sockets[0].getsockname()[1]
+        events: list[dict[str, Any]] = []
+        stop = asyncio.Event()
+        async with srv:
+            ok = await watch_prompt_ws(
+                f"http://127.0.0.1:{port}",
+                "cid-test",
+                "p_ws",
+                {"5": "KSampler"},
+                events.append,
+                stop,
+                timeout_sec=3.0,
+            )
+        return ok, events, got_pong
+
+    ok, events, got_pong = asyncio.run(_run_ws_and_client())
+    assert ok is True
+    assert got_pong is True
+    assert events[0]["node_type"] == "KSampler"
+    assert events[1]["progress_pct"] == 50 and events[1]["value"] == 14 and events[1]["max"] == 28
+    assert events[2]["done"] is True
+
+    # Verify new job progress fields and HTML contracts
+    repo_root, pack_dir = _prepare_temp_repo(tmp_path)
+    fake = _FakeComfyClient(online=True)
+    app = create_app(pack_dir=pack_dir, base_dir=repo_root, comfyui_client_factory=lambda _u: fake)
+    with TestClient(app) as client:
+        r = client.post(
+            "/api/comfyui/generate",
+            json={"mode": "t2i", "project_id": "demo_sample", "prompt": "minimal room"},
+        )
+        assert r.status_code == 200
+        job = _wait_job(client, r.json()["job_id"])
+        assert job["status"] == "succeeded"
+        assert job["progress_pct"] == 100
+        assert job["stage_label"] == "已完成"
+        assert "progress_value" in job and "progress_max" in job and "current_node" in job
+        assert isinstance(job["elapsed_sec"], (int, float)) and job["elapsed_sec"] >= 0.0
+
+        html = client.get("/").text
+        assert 'id="assetPickerModal"' in html
+        assert "comfy-progress-bar" in html
+        assert 'id="comfyPickFirstBtn"' in html
+        assert 'id="comfyPickLastBtn"' in html

@@ -35,7 +35,7 @@ from dubbing_pipeline.providers import (
     GPTSoVITSError,
     TTSRequest,
 )
-from dubbing_pipeline.providers.comfyui_client import find_output_media
+from dubbing_pipeline.providers.comfyui_client import find_output_media, watch_prompt_ws
 from dubbing_pipeline.providers.comfyui_workflows import (
     DEFAULT_SDXL_NEGATIVE,
     build_minimax_h3_i2v_workflow,
@@ -187,6 +187,7 @@ class BindAssetRequest(BaseModel):
     category: str
     shot_id: str | None = None
     prop_id: str | None = None
+    sfx_name: str | None = None
     script_name: str | None = None
 
 
@@ -224,6 +225,80 @@ def _is_dir_link(path: Path) -> bool:
     except OSError:
         return False
     return False
+
+
+_ASSET_ZONE_ORDER: tuple[tuple[str, str], ...] = (
+    ("bg", "背景"),
+    ("props", "道具"),
+    ("chibi", "Q版"),
+    ("stickers", "贴纸库"),
+    ("sprites", "立绘与差分"),
+    ("images", "AI生图"),
+    ("videos", "AI视频"),
+    ("audio", "音频/音效"),
+    ("other", "其他"),
+)
+_ASSET_ZONE_LABELS = dict(_ASSET_ZONE_ORDER)
+
+
+def _classify_asset_zone(rel_path: str) -> tuple[str, str]:
+    p = rel_path.strip().replace("\\", "/").lower()
+    parts = [seg for seg in p.split("/") if seg]
+    if p.startswith("assets/bg/") or (len(parts) >= 4 and parts[0] == "assets" and parts[2] == "bg"):
+        key = "bg"
+    elif p.startswith("assets/props/"):
+        key = "props"
+    elif p.startswith("assets/ganso_chibi/"):
+        key = "chibi"
+    elif p.startswith("assets/stickers/"):
+        key = "stickers"
+    elif (
+        p.startswith("assets/chars/")
+        or p.startswith("assets/sprites/")
+        or (len(parts) >= 4 and parts[0] == "assets" and parts[2] == "sprites")
+    ):
+        key = "sprites"
+    elif p.startswith("assets/images/") or p.startswith("assets/uploads/"):
+        key = "images"
+    elif p.startswith("assets/videos/"):
+        key = "videos"
+    elif p.startswith("assets/bgm/") or p.startswith("assets/sfx/"):
+        key = "audio"
+    else:
+        key = "other"
+    return key, _ASSET_ZONE_LABELS[key]
+
+
+def _serialize_comfy_job(rec: dict[str, Any]) -> dict[str, Any]:
+    out = {k: v for k, v in rec.items() if k != "finished_at_ts"}
+    end_ts = rec.get("finished_at_ts") or time.time()
+    start_ts = float(rec.get("created_at_ts") or end_ts)
+    out["elapsed_sec"] = round(max(0.0, float(end_ts) - start_ts), 1)
+    return out
+
+
+def _map_comfy_node_stage(node_type: str | None) -> str:
+    nt = str(node_type or "")
+    if nt in {
+        "UNETLoader",
+        "CLIPLoader",
+        "VAELoader",
+        "CheckpointLoaderSimple",
+        "LoraLoaderModelOnly",
+        "UpscaleModelLoader",
+    }:
+        return "加载模型中"
+    if nt == "ImageUpscaleWithModel":
+        return "2x 动漫超分中"
+    if nt in {"VAEDecode", "VAEDecodeAudio"}:
+        return "解码画面中"
+    if nt in {"CreateVideo", "SaveVideo", "SaveImage"}:
+        return "封装保存中"
+    if nt in {"KSampler", "SamplerCustomAdvanced", "MiniMaxH3ImageToVideo"}:
+        return "推理采样中"
+    if nt == "LoadImage":
+        return "读取参考图"
+    return f"执行节点 {nt}" if nt else "推理中"
 
 
 def _is_path_within(child: Path, parent: Path) -> bool:
@@ -1476,6 +1551,7 @@ def create_app(
                     required=True,
                 )
                 if sfxe:
+                    sfxe["sfx_name"] = cname
                     assets.append(sfxe)
 
             wav_path = (proj_preview_dir / f"{s.shot_id}.wav").resolve()
@@ -1645,6 +1721,7 @@ def create_app(
         shot_id: str | None,
         rel_path: str,
         prop_id: str | None = None,
+        sfx_name: str | None = None,
     ) -> dict[str, Any]:
         raw = yaml.safe_load(target_script.read_text(encoding="utf-8"))
         if not isinstance(raw, dict):
@@ -1683,6 +1760,30 @@ def create_app(
                     break
             if not matched_prop:
                 raise HTTPException(status_code=404, detail=f"Prop not found in shot {shot_id}: {prop_id}")
+        elif category == "sfx":
+            if not shot_id:
+                raise HTTPException(status_code=400, detail="shot_id is required for sfx binding")
+            matched_shot = None
+            for item in raw.get("shots") or []:
+                if isinstance(item, dict) and str(item.get("shot_id")) == shot_id:
+                    matched_shot = item
+                    break
+            if matched_shot is None:
+                raise HTTPException(status_code=404, detail=f"Shot not found: {shot_id}")
+            new_sfx_name = Path(rel_path).stem.strip()
+            if not new_sfx_name:
+                raise HTTPException(status_code=400, detail="Invalid sfx asset path")
+            sfx_list = matched_shot.get("sfx") or []
+            matched_sfx = False
+            for cue in sfx_list:
+                if not isinstance(cue, dict):
+                    continue
+                if sfx_name is None or str(cue.get("name")) == sfx_name:
+                    cue["name"] = new_sfx_name
+                    matched_sfx = True
+                    break
+            if not matched_sfx:
+                raise HTTPException(status_code=404, detail=f"SFX cue not found in shot {shot_id}: {sfx_name}")
         else:
             raise HTTPException(status_code=400, detail=f"Unsupported asset category: {category}")
         validated = ScriptDocument.model_validate(raw)
@@ -1698,6 +1799,7 @@ def create_app(
         assets_logical = public_logical / "assets"
         files: list[dict[str, Any]] = []
         seen_rel: set[str] = set()
+        zone_counts: dict[str, int] = {}
         if assets_logical.is_dir():
             visited_real_dirs: set[str] = set()
             for dirpath, dirnames, filenames in os.walk(assets_logical, topdown=True, followlinks=True):
@@ -1733,16 +1835,25 @@ def create_app(
                     except OSError:
                         continue
                     seen_rel.add(rel)
+                    z_key, z_label = _classify_asset_zone(rel)
+                    zone_counts[z_key] = zone_counts.get(z_key, 0) + 1
                     files.append(
                         {
                             "path": rel,
                             "name": fname,
                             "ext": ext,
                             "size_bytes": size_b,
+                            "zone": z_key,
+                            "zone_label": z_label,
                         }
                     )
             files.sort(key=lambda x: x["path"])
-        return {"project_id": project_id, "files": files, "total": len(files)}
+        zones = [
+            {"zone": k, "label": lbl, "count": zone_counts[k]}
+            for k, lbl in _ASSET_ZONE_ORDER
+            if zone_counts.get(k, 0) > 0
+        ]
+        return {"project_id": project_id, "files": files, "total": len(files), "zones": zones}
 
     @app.get("/api/assets/{project_id}/file/{file_path:path}")
     async def get_stage_asset_file(project_id: str, file_path: str) -> FileResponse:
@@ -1827,7 +1938,12 @@ def create_app(
             raise HTTPException(status_code=404, detail=f"Asset file not found: {rel_path}")
         target_script = _resolve_script_path(pack_root, default_script_path, req.script_name)
         updated_script = _bind_asset_to_script(
-            target_script, req.category, req.shot_id, rel_path, prop_id=req.prop_id
+            target_script,
+            req.category,
+            req.shot_id,
+            rel_path,
+            prop_id=req.prop_id,
+            sfx_name=req.sfx_name,
         )
         return {
             "bound": True,
@@ -1835,6 +1951,7 @@ def create_app(
             "category": req.category,
             "shot_id": req.shot_id,
             "prop_id": req.prop_id,
+            "sfx_name": req.sfx_name,
             "script": updated_script,
         }
 
@@ -2164,14 +2281,14 @@ def create_app(
             key=lambda j: j.get("created_at_ts", 0.0),
             reverse=True,
         )
-        return {"jobs": items[:50], "total": len(items)}
+        return {"jobs": [_serialize_comfy_job(j) for j in items[:50]], "total": len(items)}
 
     @app.get("/api/comfyui/jobs/{job_id}")
     async def get_comfyui_job(job_id: str) -> dict[str, Any]:
         rec = app.state.comfyui_jobs.get(job_id)
         if not rec:
             raise HTTPException(status_code=404, detail=f"ComfyUI job not found: {job_id}")
-        return rec
+        return _serialize_comfy_job(rec)
 
     @app.post("/api/comfyui/generate")
     async def generate_comfyui_media(req: ComfyUIGenerateRequest) -> Any:
@@ -2251,7 +2368,12 @@ def create_app(
             "checkpoint": selected_ckpt,
             "status": "queued",
             "progress": 5,
-            "stage": "准备提交",
+            "progress_pct": None,
+            "progress_value": None,
+            "progress_max": None,
+            "current_node": None,
+            "stage": "排队中",
+            "stage_label": "排队中",
             "prompt_id": None,
             "result_asset_path": None,
             "result_url": None,
@@ -2261,23 +2383,31 @@ def create_app(
             "hint": None,
             "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "created_at_ts": now_ts,
+            "finished_at_ts": None,
         }
         app.state.comfyui_jobs[job_id] = rec
 
         async def _comfy_worker() -> None:
+            ws_stop = asyncio.Event()
+            ws_task: asyncio.Task[bool] | None = None
+            ws_error_msg: list[str] = []
             try:
                 rec["status"] = "running"
                 rec["progress"] = 12
+                rec["progress_pct"] = None
                 uploaded_first: str | None = None
                 uploaded_last: str | None = None
                 if first_frame_local is not None:
-                    rec["stage"] = "上传参考图/首帧"
+                    rec["stage"] = "上传参考图"
+                    rec["stage_label"] = "上传参考图"
                     uploaded_first = await asyncio.to_thread(client.upload_image, first_frame_local)
                 if last_frame_local is not None:
                     rec["stage"] = "上传尾帧"
+                    rec["stage_label"] = "上传尾帧"
                     uploaded_last = await asyncio.to_thread(client.upload_image, last_frame_local)
 
                 rec["stage"] = "构建 API 工作流"
+                rec["stage_label"] = "构建工作流"
                 rec["progress"] = 20
                 if req.mode == "t2i":
                     wf = build_sdxl_t2i_workflow(
@@ -2317,12 +2447,71 @@ def create_app(
                         seed=req.seed,
                     )
 
-                rec["stage"] = "提交队列 /prompt"
-                rec["progress"] = 28
-                prompt_id = await asyncio.to_thread(client.queue_prompt, wf)
+                rec["stage"] = "排队中"
+                rec["stage_label"] = "排队中"
+                rec["progress"] = 25
+                client_id = _uuid.uuid4().hex
+                try:
+                    prompt_id = await asyncio.to_thread(client.queue_prompt, wf, client_id=client_id)
+                except TypeError:
+                    prompt_id = await asyncio.to_thread(client.queue_prompt, wf)
                 rec["prompt_id"] = prompt_id
-                rec["stage"] = "等待 ComfyUI 推理"
-                rec["progress"] = 35
+
+                node_types = {str(nid): str(node.get("class_type") or "") for nid, node in wf.items() if isinstance(node, dict)}
+                ws_seen_event = False
+
+                def _on_ws_event(ev: dict[str, Any]) -> None:
+                    nonlocal ws_seen_event
+                    ws_seen_event = True
+                    etype = ev.get("event")
+                    if etype == "executing":
+                        if ev.get("done"):
+                            rec["stage_label"] = "拉取结果"
+                            rec["stage"] = "拉取结果"
+                            rec["progress_pct"] = 95
+                            rec["progress"] = 95
+                            return
+                        nt = ev.get("node_type") or ev.get("node")
+                        rec["current_node"] = nt
+                        lbl = _map_comfy_node_stage(nt)
+                        rec["stage_label"] = lbl
+                        rec["stage"] = lbl
+                        if lbl in ("加载模型中", "2x 动漫超分中"):
+                            rec["progress_pct"] = None
+                            rec["progress_value"] = None
+                            rec["progress_max"] = None
+                    elif etype in ("progress", "progress_state"):
+                        val = ev.get("value")
+                        mx = ev.get("max")
+                        pct = ev.get("progress_pct")
+                        if ev.get("node_type"):
+                            rec["current_node"] = ev["node_type"]
+                        rec["progress_value"] = val
+                        rec["progress_max"] = mx
+                        rec["progress_pct"] = pct
+                        if pct is not None:
+                            rec["progress"] = max(30, min(92, int(pct)))
+                        if mx:
+                            lbl = f"采样中 {val}/{mx} 步"
+                            rec["stage_label"] = lbl
+                            rec["stage"] = lbl
+                    elif etype == "execution_error":
+                        msg = str(ev.get("message") or "ComfyUI 执行出错")
+                        rec["current_node"] = ev.get("node_type") or ev.get("node")
+                        ws_error_msg.append(msg)
+
+                ws_base_url = str(getattr(client, "base_url", "") or "")
+                if ws_base_url.startswith(("http://", "https://", "ws://", "wss://")):
+                    ws_task = asyncio.create_task(
+                        watch_prompt_ws(
+                            ws_base_url,
+                            client_id,
+                            prompt_id,
+                            node_types,
+                            _on_ws_event,
+                            ws_stop,
+                        )
+                    )
 
                 max_wait = 900.0 if req.mode == "i2v" else 180.0
                 poll_interval = 1.5 if req.mode == "i2v" else 0.6
@@ -2330,6 +2519,13 @@ def create_app(
                 history_entry: dict[str, Any] | None = None
                 step_i = 0
                 while time.monotonic() < deadline:
+                    if ws_error_msg:
+                        raise ComfyUIError(
+                            "ComfyUI 推理执行失败",
+                            reason=ws_error_msg[0],
+                            hint="请查看 ComfyUI 控制台报错日志（如显存不足、缺少模型或节点参数不匹配）。",
+                            code="comfyui_exec_error",
+                        )
                     history_entry = await asyncio.to_thread(client.poll_history, prompt_id)
                     if history_entry is not None:
                         status_obj = history_entry.get("status") or {}
@@ -2342,8 +2538,21 @@ def create_app(
                             )
                         if find_output_media(history_entry):
                             break
+                    if not ws_seen_event and hasattr(client, "get_queue"):
+                        try:
+                            q = await asyncio.to_thread(client.get_queue)
+                            running_ids = {str(x[1]) for x in (q.get("queue_running") or []) if isinstance(x, (list, tuple)) and len(x) > 1}
+                            if prompt_id in running_ids:
+                                rec["stage"] = "推理中（轮询）"
+                                rec["stage_label"] = "推理中"
+                            else:
+                                rec["stage"] = "排队中"
+                                rec["stage_label"] = "排队中"
+                        except Exception:
+                            pass
                     step_i += 1
-                    rec["progress"] = min(88, 35 + step_i * 2)
+                    if rec["progress_pct"] is None:
+                        rec["progress"] = min(88, 30 + step_i * 2)
                     await asyncio.sleep(poll_interval)
                 else:
                     raise ComfyUIError(
@@ -2380,8 +2589,10 @@ def create_app(
                         code="unsafe_output_path",
                     )
 
-                rec["stage"] = "拉取产物落盘"
-                rec["progress"] = 92
+                rec["stage"] = "拉取结果"
+                rec["stage_label"] = "拉取结果"
+                rec["progress"] = 95
+                rec["progress_pct"] = 95
                 await asyncio.to_thread(
                     client.download_output,
                     picked["filename"],
@@ -2392,7 +2603,10 @@ def create_app(
 
                 rec["status"] = "succeeded"
                 rec["progress"] = 100
+                rec["progress_pct"] = 100
                 rec["stage"] = "已完成"
+                rec["stage_label"] = "已完成"
+                rec["finished_at_ts"] = time.time()
                 rec["result_asset_path"] = rel_out
                 rec["result_url"] = f"/api/assets/{req.project_id}/file/{rel_out}"
                 rec["media_type"] = "video" if ext in allowed_vid else "image"
@@ -2400,15 +2614,28 @@ def create_app(
             except ComfyUIError as exc:
                 rec["status"] = "failed"
                 rec["stage"] = "生成失败"
+                rec["stage_label"] = "生成失败"
+                rec["finished_at_ts"] = time.time()
                 rec["error"] = f"{exc.reason}\n建议：{exc.hint}" if exc.hint else exc.reason
                 rec["reason"] = exc.reason
                 rec["hint"] = exc.hint
             except Exception as exc:
                 rec["status"] = "failed"
                 rec["stage"] = "生成异常"
+                rec["stage_label"] = "生成失败"
+                rec["finished_at_ts"] = time.time()
                 rec["error"] = str(exc)
                 rec["reason"] = str(exc)
                 rec["hint"] = "请检查 ComfyUI 服务状态与后端日志。"
+            finally:
+                ws_stop.set()
+                if ws_task is not None:
+                    try:
+                        await asyncio.wait_for(ws_task, timeout=1.5)
+                    except (asyncio.TimeoutError, asyncio.CancelledError):
+                        ws_task.cancel()
+                    except Exception:
+                        pass
 
         _spawn_bg(_comfy_worker())
         return {

@@ -1096,6 +1096,118 @@
       .comfy-grid { grid-template-columns: 1fr; }
     }
 
+    /* ComfyUI Real-time Progress Bar */
+    .comfy-progress-wrap { display: flex; flex-direction: column; gap: 5px; width: 100%; }
+    .comfy-progress-wrap.compact { gap: 3px; margin-top: 2px; }
+    .comfy-progress-meta {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      font-size: 11.5px; color: var(--text-muted); flex-wrap: wrap;
+    }
+    .comfy-progress-meta strong { color: var(--text); font-weight: 650; }
+    .comfy-progress-bar {
+      width: 100%; height: 8px; border-radius: 999px; background: var(--bg-panel);
+      border: 1px solid var(--border); overflow: hidden; position: relative;
+    }
+    .comfy-progress-bar.compact { height: 5px; }
+    .comfy-progress-fill {
+      height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), #38bdf8);
+      transition: width 220ms ease;
+    }
+    .comfy-progress-fill.succeeded { background: #22c55e; }
+    .comfy-progress-fill.failed { background: var(--danger); }
+    @keyframes comfySlide {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(300%); }
+    }
+    .comfy-progress-fill.indeterminate {
+      width: 35%; animation: comfySlide 1.3s ease-in-out infinite;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .comfy-progress-fill.indeterminate { animation: none; width: 60%; opacity: 0.7; }
+    }
+
+    /* Stage Assets Thumbnails & ComfyUI Ref Preview */
+    .asset-path-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .asset-thumb-sm {
+      width: 38px; height: 38px; object-fit: cover; border-radius: 6px;
+      border: 1px solid var(--border); background: var(--bg-subtle); cursor: pointer; flex-shrink: 0;
+    }
+    .comfy-select-row { display: flex; gap: 6px; align-items: center; min-width: 0; }
+    .comfy-select-row select { flex: 1; min-width: 0; }
+    .comfy-ref-preview {
+      margin-top: 6px; display: flex; align-items: center; gap: 10px;
+      padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--bg-subtle); font-size: 11.5px; color: var(--text-muted);
+    }
+    .comfy-ref-preview img {
+      width: 48px; height: 48px; object-fit: cover; border-radius: 6px;
+      border: 1px solid var(--border); flex-shrink: 0; cursor: pointer;
+    }
+    .comfy-ref-preview .ref-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* Visual Asset Picker Modal */
+    .picker-backdrop {
+      position: fixed; inset: 0; background: rgba(6, 9, 16, 0.72); z-index: 120;
+      display: none; align-items: center; justify-content: center; padding: 18px;
+    }
+    .picker-backdrop.open { display: flex; }
+    .picker-modal {
+      width: min(1060px, 100%); max-height: 86vh; background: var(--panel); color: var(--text);
+      border: 1px solid var(--border-strong); border-radius: 14px;
+      display: flex; flex-direction: column; overflow: hidden;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+    }
+    .picker-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      padding: 13px 16px; border-bottom: 1px solid var(--border);
+    }
+    .picker-head h3 { margin: 0; font-size: 15px; }
+    .picker-toolbar {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
+      padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--bg-subtle);
+    }
+    .picker-zones { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .picker-zone-btn {
+      border: 1px solid var(--border); background: var(--panel); color: var(--text-muted);
+      border-radius: 999px; padding: 4px 11px; font-size: 12px; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 5px; transition: all 140ms;
+    }
+    .picker-zone-btn:hover { border-color: var(--accent); color: var(--text); }
+    .picker-zone-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .picker-zone-cnt { font-size: 10.5px; opacity: 0.85; }
+    .picker-search { width: min(260px, 100%); padding: 6px 10px; font-size: 12.5px; border-radius: 8px; }
+    .picker-body { padding: 14px 16px; overflow-y: auto; flex: 1; min-height: 260px; }
+    .picker-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 10px;
+    }
+    .picker-card {
+      border: 1px solid var(--border); border-radius: 10px; background: var(--bg-subtle);
+      overflow: hidden; cursor: pointer; display: flex; flex-direction: column;
+      transition: border-color 140ms, transform 140ms;
+    }
+    .picker-card:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .picker-card-media {
+      height: 124px; background: rgba(15, 23, 42, 0.25); display: flex; align-items: center;
+      justify-content: center; overflow: hidden; padding: 4px;
+    }
+    .picker-card-media img, .picker-card-media video { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; }
+    .picker-card-media audio { width: 100%; height: 34px; }
+    .picker-card-meta {
+      padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--border);
+    }
+    .picker-card-name {
+      font-size: 11.5px; font-weight: 600; color: var(--text);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .picker-card-sub {
+      font-size: 10.5px; color: var(--text-muted);
+      display: flex; justify-content: space-between; gap: 6px;
+    }
+    .picker-foot {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      padding: 10px 16px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-muted);
+    }
+
     /* Responsive */
     @media (max-width: 1260px) {
       .workspace { grid-template-columns: 272px minmax(0, 1fr); }
@@ -1593,15 +1705,23 @@
               <select id="comfyCkptSelect"><option value="">未检测到在线底模</option></select>
             </label>
 
-            <label class="comfy-field" id="comfyFirstFrameWrap" style="display:none;">
+            <div class="comfy-field" id="comfyFirstFrameWrap" style="display:none;">
               <span id="comfyFirstFrameLabel">参考图 / 首帧（来自素材库）</span>
-              <select id="comfyFirstFrameSelect"><option value="">无（仅从素材库选择）</option></select>
-            </label>
+              <div class="comfy-select-row">
+                <select id="comfyFirstFrameSelect"><option value="">无（仅从素材库选择）</option></select>
+                <button type="button" class="btn-ghost btn-sm" id="comfyPickFirstBtn" style="flex-shrink:0;">浏览选图</button>
+              </div>
+              <div id="comfyFirstPreview" class="comfy-ref-preview" style="display:none;"></div>
+            </div>
 
-            <label class="comfy-field" id="comfyLastFrameWrap" style="display:none;">
+            <div class="comfy-field" id="comfyLastFrameWrap" style="display:none;">
               <span>尾帧（可选 · 仅 H3 I2V）</span>
-              <select id="comfyLastFrameSelect"><option value="">不指定尾帧</option></select>
-            </label>
+              <div class="comfy-select-row">
+                <select id="comfyLastFrameSelect"><option value="">不指定尾帧</option></select>
+                <button type="button" class="btn-ghost btn-sm" id="comfyPickLastBtn" style="flex-shrink:0;">浏览选图</button>
+              </div>
+              <div id="comfyLastPreview" class="comfy-ref-preview" style="display:none;"></div>
+            </div>
 
             <label class="comfy-field">
               <span>正向提示词（Prompt）</span>
@@ -1677,6 +1797,7 @@
           <div class="comfy-preview-box" id="comfyPreviewBox">
             <span class="meta-note">任务完成后将在此显示真实图片 / 视频预览（未生成时不显示占位图）</span>
           </div>
+          <div id="comfyActiveProgress" style="display:none;"></div>
           <div class="meta-note" id="comfyPreviewPath"></div>
           <div class="comfy-bind-bar">
             <label class="comfy-field" style="min-width:120px;">
@@ -1762,6 +1883,26 @@
     </div>
   </aside>
 
+  <div id="assetPickerModal" class="picker-backdrop" role="dialog" aria-modal="true" aria-label="素材库浏览器" aria-hidden="true">
+    <div class="picker-modal">
+      <div class="picker-head">
+        <h3 id="pickerTitle">素材库浏览器</h3>
+        <button type="button" class="btn-ghost btn-sm" id="pickerCloseBtn">关闭</button>
+      </div>
+      <div class="picker-toolbar">
+        <div class="picker-zones" id="pickerZoneTabs"></div>
+        <input type="search" id="pickerSearchInput" class="picker-search" placeholder="搜索文件名或路径…" />
+      </div>
+      <div class="picker-body">
+        <div class="picker-grid" id="pickerGrid"></div>
+      </div>
+      <div class="picker-foot">
+        <span id="pickerStatsText">0 项</span>
+        <button type="button" class="btn-ghost btn-sm" id="pickerLoadMoreBtn" style="display:none;">加载更多</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toastStack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
 
   <script>
@@ -1788,6 +1929,7 @@
       comfyActiveJobId: null,
       comfyPollTimer: null,
       comfyTargetShotId: "",
+      assetLibraryZones: [],
     };
 
     const $ = (id) => document.getElementById(id);
@@ -3107,6 +3249,7 @@
               const cat = escapeHtml(a.category || "image");
               const sid = escapeHtml(a.shot_id || "");
               const pid = escapeHtml(a.prop_id || "");
+              const sfxName = escapeHtml(a.sfx_name || "");
               const tpath = escapeHtml(a.path || "");
               const rowCls = !a.exists && isReq ? "asset-row-missing" : "";
               const noteText = a.exists
@@ -3115,13 +3258,18 @@
                   ? "缺失（未做占位替换）"
                   : "当前模式非必需（未做占位替换）";
               const canBind =
-                ["bgm", "bg", "image", "video"].includes(a.category) ||
+                ["bgm", "bg", "image", "video", "sfx"].includes(a.category) ||
                 (["prop", "chibi"].includes(a.category) && Boolean(a.shot_id && a.prop_id));
               const libOptions = canBind ? libOptionsFor(a.category) : "";
+              const isImgPath = /\.(png|jpg|jpeg|webp)$/i.test(a.path || "");
+              const projEnc = encodeURIComponent(state.script?.project_id || "demo_sample");
+              const thumbHtml = (a.exists && isImgPath)
+                ? `<img class="asset-thumb-sm" loading="lazy" src="/api/assets/${projEnc}/file/${tpath}" alt="${tpath}" data-pick-idx="${i}" title="点击浏览重选" />`
+                : "";
               return `
                 <tr class="${rowCls}">
                   <td>${escapeHtml(a.label || "-")}</td>
-                  <td class="asset-path-cell"><code>${tpath}</code></td>
+                  <td class="asset-path-cell"><div class="asset-path-wrap">${thumbHtml}<code>${tpath}</code></div></td>
                   <td>${pill}</td>
                   <td class="meta-note">${noteText}</td>
                   <td>
@@ -3129,7 +3277,8 @@
                       <label class="btn-ghost btn-sm asset-upload-btn">上传<input type="file" hidden data-upload-idx="${i}" data-upload-cat="${cat}" data-upload-shot="${sid}" data-upload-prop="${pid}" data-upload-path="${tpath}" /></label>
                       ${
                         canBind
-                          ? `<select class="asset-bind-select" data-bind-cat="${cat}" data-bind-shot="${sid}" data-bind-prop="${pid}" ${libOptions ? "" : "disabled"}>
+                          ? `<button type="button" class="btn-ghost btn-sm" data-pick-idx="${i}">浏览挑选</button>
+                             <select class="asset-bind-select" data-bind-cat="${cat}" data-bind-shot="${sid}" data-bind-prop="${pid}" data-bind-sfx="${sfxName}" ${libOptions ? "" : "disabled"}>
                                <option value="">${libOptions ? "选已有素材…" : "库内暂无文件"}</option>
                                ${libOptions}
                              </select>`
@@ -3140,6 +3289,54 @@
                 </tr>`;
             })
             .join("");
+
+          reqBody.querySelectorAll("[data-pick-idx]").forEach((el) => {
+            el.addEventListener("click", () => {
+              const a = items[Number(el.dataset.pickIdx)];
+              if (!a || !state.script?.project_id) return;
+              const isAud = a.category === "bgm" || a.category === "sfx";
+              const isVid = a.category === "video";
+              const allowedExts = isAud ? [".wav", ".mp3"] : (isVid ? [".webm", ".mp4"] : [".png", ".jpg", ".jpeg", ".webp"]);
+              const zonePref = {
+                bg: "bg",
+                prop: "props",
+                chibi: "chibi",
+                bgm: "audio",
+                sfx: "audio",
+                image: "images",
+                video: "videos",
+              }[a.category] || "all";
+              openAssetPicker({
+                title: `为「${a.label || a.category}」挑选素材`,
+                defaultZone: zonePref,
+                exts: allowedExts,
+                onSelect: async (file) => {
+                  try {
+                    const res = await fetch(`/api/assets/${encodeURIComponent(state.script.project_id)}/bind`, {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        asset_path: file.path,
+                        category: a.category,
+                        shot_id: a.shot_id || null,
+                        prop_id: a.prop_id || null,
+                        sfx_name: a.sfx_name || null,
+                        script_name: state.scriptName,
+                      }),
+                    });
+                    const payload = await res.json();
+                    if (!res.ok) throw new Error(payload.detail || "绑定失败");
+                    if (payload.script) state.script = payload.script;
+                    showToast(`已绑定 ${file.path}`, "ok");
+                    await loadStageAssets();
+                    renderStageLayoutEditor();
+                  } catch (err) {
+                    showToast(`绑定失败：${err.message}`, "danger", 3600);
+                  }
+                },
+              });
+            });
+          });
 
           reqBody.querySelectorAll("[data-upload-idx]").forEach((inp) => {
             inp.addEventListener("change", async () => {
@@ -3190,6 +3387,7 @@
                     category: sel.dataset.bindCat,
                     shot_id: sel.dataset.bindShot || null,
                     prop_id: sel.dataset.bindProp || null,
+                    sfx_name: sel.dataset.bindSfx || null,
                     script_name: state.scriptName,
                   }),
                 });
@@ -3679,8 +3877,10 @@
         if (libRes.ok) {
           const libData = await libRes.json();
           state.assetLibrary = Array.isArray(libData.files) ? libData.files : [];
+          state.assetLibraryZones = Array.isArray(libData.zones) ? libData.zones : [];
         } else {
           state.assetLibrary = [];
+          state.assetLibraryZones = [];
         }
         if (optRes.ok) {
           state.stageOptions = await optRes.json();
@@ -3794,19 +3994,240 @@
       }
     }
 
+    const PICKER_PAGE_SIZE = 48;
+    const pickerState = {
+      open: false,
+      zone: "all",
+      query: "",
+      exts: null,
+      shown: PICKER_PAGE_SIZE,
+      onSelect: null,
+    };
+
+    function _renderPickerGrid() {
+      const tabsEl = $("pickerZoneTabs");
+      const gridEl = $("pickerGrid");
+      const statsEl = $("pickerStatsText");
+      const moreBtn = $("pickerLoadMoreBtn");
+      if (!gridEl || !tabsEl) return;
+
+      const allFiles = (state.assetLibrary || []).filter((f) => {
+        if (!pickerState.exts || !pickerState.exts.length) return true;
+        return pickerState.exts.includes(String(f.ext || "").toLowerCase());
+      });
+      const zCounts = {};
+      allFiles.forEach((f) => {
+        const zk = f.zone || "other";
+        zCounts[zk] = (zCounts[zk] || 0) + 1;
+      });
+      const zoneOrder = [
+        ["bg", "背景"],
+        ["props", "道具"],
+        ["chibi", "Q版"],
+        ["stickers", "贴纸库"],
+        ["sprites", "立绘与差分"],
+        ["images", "AI生图"],
+        ["videos", "AI视频"],
+        ["audio", "音频/音效"],
+        ["other", "其他"],
+      ];
+      const tabs = [{ zone: "all", label: "全部", count: allFiles.length }];
+      zoneOrder.forEach(([zk, zl]) => {
+        if (zCounts[zk]) tabs.push({ zone: zk, label: zl, count: zCounts[zk] });
+      });
+      tabsEl.innerHTML = tabs
+        .map(
+          (t) =>
+            `<button type="button" class="picker-zone-btn ${pickerState.zone === t.zone ? "active" : ""}" data-picker-zone="${escapeHtml(t.zone)}">${escapeHtml(t.label)} <span class="picker-zone-cnt">${t.count}</span></button>`
+        )
+        .join("");
+      tabsEl.querySelectorAll("[data-picker-zone]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          pickerState.zone = btn.dataset.pickerZone || "all";
+          pickerState.shown = PICKER_PAGE_SIZE;
+          _renderPickerGrid();
+        });
+      });
+
+      const q = pickerState.query.trim().toLowerCase();
+      const filtered = allFiles.filter((f) => {
+        if (pickerState.zone !== "all" && (f.zone || "other") !== pickerState.zone) return false;
+        if (!q) return true;
+        return (
+          String(f.name || "").toLowerCase().includes(q) ||
+          String(f.path || "").toLowerCase().includes(q)
+        );
+      });
+      const slice = filtered.slice(0, pickerState.shown);
+      const pidEnc = encodeURIComponent(state.script?.project_id || "demo_sample");
+      if (!slice.length) {
+        gridEl.innerHTML = `<div class="meta-note" style="grid-column:1/-1;padding:20px;text-align:center;">没有匹配的素材文件</div>`;
+      } else {
+        gridEl.innerHTML = slice
+          .map((f, idx) => {
+            const ext = String(f.ext || "").toLowerCase();
+            const url = `/api/assets/${pidEnc}/file/${escapeHtml(f.path)}`;
+            let mediaHtml = `<span class="meta-note">${escapeHtml(ext || "file")}</span>`;
+            if ([".png", ".jpg", ".jpeg", ".webp"].includes(ext)) {
+              mediaHtml = `<img loading="lazy" src="${url}" alt="${escapeHtml(f.name)}" />`;
+            } else if ([".wav", ".mp3"].includes(ext)) {
+              mediaHtml = `<audio controls preload="none" src="${url}" data-stop-pick="1"></audio>`;
+            } else if ([".webm", ".mp4"].includes(ext)) {
+              mediaHtml = `<video muted preload="metadata" src="${url}"></video>`;
+            }
+            return `
+              <div class="picker-card" data-picker-idx="${idx}" title="${escapeHtml(f.path)}">
+                <div class="picker-card-media">${mediaHtml}</div>
+                <div class="picker-card-meta">
+                  <div class="picker-card-name">${escapeHtml(f.name)}</div>
+                  <div class="picker-card-sub"><span>${escapeHtml(f.zone_label || f.zone || "")}</span><span>${fmtBytesShort(f.size_bytes)}</span></div>
+                </div>
+              </div>`;
+          })
+          .join("");
+        gridEl.querySelectorAll("[data-stop-pick]").forEach((aud) => {
+          aud.addEventListener("click", (e) => e.stopPropagation());
+        });
+        gridEl.querySelectorAll("[data-picker-idx]").forEach((card) => {
+          card.addEventListener("click", () => {
+            const file = slice[Number(card.dataset.pickerIdx)];
+            const cb = pickerState.onSelect;
+            closeAssetPicker();
+            if (file && typeof cb === "function") cb(file);
+          });
+        });
+      }
+      if (statsEl) statsEl.textContent = `显示 ${slice.length} / ${filtered.length} 项`;
+      if (moreBtn) moreBtn.style.display = filtered.length > slice.length ? "" : "none";
+    }
+
+    function openAssetPicker({ title = "素材库浏览器", defaultZone = "all", exts = null, onSelect = null } = {}) {
+      const modal = $("assetPickerModal");
+      if (!modal) return;
+      pickerState.open = true;
+      pickerState.exts = Array.isArray(exts) && exts.length ? exts : null;
+      pickerState.query = "";
+      pickerState.shown = PICKER_PAGE_SIZE;
+      pickerState.onSelect = onSelect;
+      const eligible = (state.assetLibrary || []).filter((f) =>
+        !pickerState.exts || pickerState.exts.includes(String(f.ext || "").toLowerCase())
+      );
+      const hasDefaultZone = defaultZone === "all" || eligible.some((f) => (f.zone || "other") === defaultZone);
+      pickerState.zone = hasDefaultZone ? defaultZone : "all";
+      if ($("pickerTitle")) $("pickerTitle").textContent = title;
+      if ($("pickerSearchInput")) $("pickerSearchInput").value = "";
+      modal.classList.add("open");
+      modal.setAttribute("aria-hidden", "false");
+      _renderPickerGrid();
+    }
+
+    function closeAssetPicker() {
+      const modal = $("assetPickerModal");
+      if (!modal) return;
+      pickerState.open = false;
+      modal.classList.remove("open");
+      modal.setAttribute("aria-hidden", "true");
+    }
+
+    $("pickerCloseBtn")?.addEventListener("click", closeAssetPicker);
+    $("assetPickerModal")?.addEventListener("click", (e) => {
+      if (e.target === $("assetPickerModal")) closeAssetPicker();
+    });
+    $("pickerSearchInput")?.addEventListener("input", (e) => {
+      pickerState.query = e.target.value || "";
+      pickerState.shown = PICKER_PAGE_SIZE;
+      _renderPickerGrid();
+    });
+    $("pickerLoadMoreBtn")?.addEventListener("click", () => {
+      pickerState.shown += PICKER_PAGE_SIZE;
+      _renderPickerGrid();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && pickerState.open) closeAssetPicker();
+    });
+
+    function buildComfyProgressHtml(job, compact = false) {
+      if (!job) return "";
+      const hasPct = typeof job.progress_pct === "number" && !Number.isNaN(job.progress_pct);
+      const isActive = job.status === "queued" || job.status === "running";
+      const pct = hasPct ? Math.max(0, Math.min(100, Math.round(job.progress_pct))) : (job.status === "succeeded" ? 100 : null);
+      const label = job.stage_label || job.stage || job.status;
+      const rawStep = (job.progress_max > 0 && job.progress_value != null)
+        ? `${job.progress_value}/${job.progress_max}`
+        : "";
+      const stepTxt = (rawStep && !String(label).includes(rawStep))
+        ? `（${rawStep} 步）`
+        : "";
+      const nodeTxt = job.current_node ? ` · ${job.current_node}` : "";
+      const elapsedTxt = typeof job.elapsed_sec === "number" ? `${job.elapsed_sec.toFixed(1)}s` : "";
+      const fillClasses = ["comfy-progress-fill"];
+      if (job.status === "succeeded") fillClasses.push("succeeded");
+      else if (job.status === "failed") fillClasses.push("failed");
+      else if (isActive && pct === null) fillClasses.push("indeterminate");
+      const widthStyle = fillClasses.includes("indeterminate") ? "" : `width:${pct ?? 0}%;`;
+      const rightTxt = `${pct !== null ? pct + "%" : "处理中…"}${elapsedTxt ? " · " + elapsedTxt : ""}`;
+      return `
+        <div class="comfy-progress-wrap ${compact ? "compact" : ""}">
+          <div class="comfy-progress-meta">
+            <span><strong>${escapeHtml(label)}</strong>${escapeHtml(stepTxt)}${escapeHtml(nodeTxt)}</span>
+            <span>${escapeHtml(rightTxt)}</span>
+          </div>
+          <div class="comfy-progress-bar ${compact ? "compact" : ""}">
+            <div class="${fillClasses.join(" ")}" style="${widthStyle}"></div>
+          </div>
+        </div>`;
+    }
+
+    function syncComfyRefPreviews() {
+      const pidEnc = encodeURIComponent(state.script?.project_id || "demo_sample");
+      const syncOne = (selId, boxId, label) => {
+        const sel = $(selId);
+        const box = $(boxId);
+        if (!sel || !box) return;
+        const val = sel.value || "";
+        if (!val) {
+          box.style.display = "none";
+          box.innerHTML = "";
+          return;
+        }
+        const url = `/api/assets/${pidEnc}/file/${escapeHtml(val)}`;
+        box.style.display = "flex";
+        box.innerHTML = `
+          <img src="${url}" alt="${escapeHtml(label)}" title="点击更换" />
+          <span class="ref-path" title="${escapeHtml(val)}">${escapeHtml(val)}</span>
+          <button type="button" class="btn-ghost btn-sm" data-clear-sel="${escapeHtml(selId)}">清除</button>`;
+        box.querySelector("img")?.addEventListener("click", () => {
+          $(selId === "comfyFirstFrameSelect" ? "comfyPickFirstBtn" : "comfyPickLastBtn")?.click();
+        });
+        box.querySelector("[data-clear-sel]")?.addEventListener("click", () => {
+          sel.value = "";
+          syncComfyRefPreviews();
+        });
+      };
+      syncOne("comfyFirstFrameSelect", "comfyFirstPreview", "参考图/首帧");
+      syncOne("comfyLastFrameSelect", "comfyLastPreview", "尾帧");
+    }
+
     function renderComfyPreview(job) {
       const box = $("comfyPreviewBox");
+      const progEl = $("comfyActiveProgress");
       const pathEl = $("comfyPreviewPath");
       const metaEl = $("comfyActiveJobMeta");
       const bindBtn = $("comfyBindBtn");
       if (!box) return;
       if (!job) {
         if (metaEl) metaEl.textContent = "尚未选择任务";
+        if (progEl) { progEl.style.display = "none"; progEl.innerHTML = ""; }
         if (pathEl) pathEl.textContent = "";
         if (bindBtn) bindBtn.disabled = true;
         return;
       }
-      if (metaEl) metaEl.textContent = `${job.job_id} · ${job.mode.toUpperCase()} · ${job.stage || job.status} (${job.progress || 0}%)`;
+      const lbl = job.stage_label || job.stage || job.status;
+      if (metaEl) metaEl.textContent = `${job.job_id} · ${job.mode.toUpperCase()} · ${lbl}`;
+      if (progEl) {
+        progEl.style.display = "";
+        progEl.innerHTML = buildComfyProgressHtml(job, false);
+      }
       if (job.status === "succeeded" && job.result_url) {
         if (job.media_type === "video") {
           box.innerHTML = `<video src="${escapeHtml(job.result_url)}" controls autoplay loop muted playsinline></video>`;
@@ -3828,7 +4249,8 @@
         if (pathEl) pathEl.textContent = "";
         if (bindBtn) bindBtn.disabled = true;
       } else {
-        box.innerHTML = `<div class="meta-note">任务处理中：${escapeHtml(job.stage || job.status)}（${job.progress || 0}%）…</div>`;
+        const pctTxt = typeof job.progress_pct === "number" ? `${job.progress_pct}%` : "处理中…";
+        box.innerHTML = `<div class="meta-note">${escapeHtml(lbl)}（${pctTxt}）…</div>`;
         if (pathEl) pathEl.textContent = job.prompt_id ? `prompt_id: ${job.prompt_id}` : "";
         if (bindBtn) bindBtn.disabled = true;
       }
@@ -3848,13 +4270,15 @@
       listEl.innerHTML = jobs
         .map((j) => {
           const actCls = j.job_id === state.comfyActiveJobId ? "active" : "";
+          const badgeTxt = typeof j.progress_pct === "number" ? `${j.status} ${j.progress_pct}%` : j.status;
           return `
             <div class="comfy-job-item ${actCls}" data-comfy-job="${escapeHtml(j.job_id)}">
               <div class="comfy-job-top">
-                <span><strong>${escapeHtml(j.mode.toUpperCase())}</strong> ${escapeHtml(j.shot_id || "全局")} · ${escapeHtml(j.stage || j.status)}</span>
-                <span class="badge ${badgeCls[j.status] || "neutral"}">${escapeHtml(j.status)} ${j.progress || 0}%</span>
+                <span><strong>${escapeHtml(j.mode.toUpperCase())}</strong> ${escapeHtml(j.shot_id || "全局")}</span>
+                <span class="badge ${badgeCls[j.status] || "neutral"}">${escapeHtml(badgeTxt)}</span>
               </div>
               <div class="meta-note" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(j.prompt || "")}</div>
+              ${buildComfyProgressHtml(j, true)}
               ${j.status === "failed" ? `<div class="comfy-job-err">${escapeHtml(j.reason || j.error || "")}</div>` : ""}
             </div>`;
         })
@@ -3882,8 +4306,10 @@
         if (libRes.ok) {
           const libData = await libRes.json();
           state.assetLibrary = Array.isArray(libData.files) ? libData.files : [];
+          state.assetLibraryZones = Array.isArray(libData.zones) ? libData.zones : [];
         }
         populateComfyImageLibrary();
+        syncComfyRefPreviews();
         if (stRes.ok) {
           const st = await stRes.json();
           state.comfyOnline = Boolean(st.online);
@@ -3967,6 +4393,7 @@
       if (shot.image && $("comfyFirstFrameSelect")) {
         $("comfyFirstFrameSelect").value = shot.image;
       }
+      syncComfyRefPreviews();
       syncComfyBindPropUi();
     }
 
@@ -3980,6 +4407,26 @@
       btn.addEventListener("click", () => applyComfyRatioPreset(btn.dataset.comfyRatio || "9:16"));
     });
     if ($("comfyRefreshBtn")) $("comfyRefreshBtn").addEventListener("click", () => { loadComfyPanelData(); loadDoctorStatus(); });
+    $("comfyFirstFrameSelect")?.addEventListener("change", syncComfyRefPreviews);
+    $("comfyLastFrameSelect")?.addEventListener("change", syncComfyRefPreviews);
+    const _pickComfyImage = (selId, title) => {
+      const hasImages = (state.assetLibrary || []).some((f) => f.zone === "images");
+      const hasSprites = (state.assetLibrary || []).some((f) => f.zone === "sprites");
+      openAssetPicker({
+        title,
+        defaultZone: hasImages ? "images" : (hasSprites ? "sprites" : "all"),
+        exts: [".png", ".jpg", ".jpeg", ".webp"],
+        onSelect: (file) => {
+          const sel = $(selId);
+          if (sel) {
+            sel.value = file.path;
+            syncComfyRefPreviews();
+          }
+        },
+      });
+    };
+    $("comfyPickFirstBtn")?.addEventListener("click", () => _pickComfyImage("comfyFirstFrameSelect", "选择参考图 / 首帧"));
+    $("comfyPickLastBtn")?.addEventListener("click", () => _pickComfyImage("comfyLastFrameSelect", "选择尾帧图片"));
     if ($("comfyBindShotSelect")) $("comfyBindShotSelect").addEventListener("change", syncComfyBindPropUi);
     if ($("comfyBindCatSelect")) $("comfyBindCatSelect").addEventListener("change", syncComfyBindPropUi);
     if ($("comfySubmitBtn")) {

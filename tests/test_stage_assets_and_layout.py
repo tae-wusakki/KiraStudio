@@ -706,3 +706,96 @@ def test_stage_assets_junction_traversal_and_prop_bind(tmp_path: Path) -> None:
     finally:
         for lp in created_links:
             _remove_dir_link(lp)
+
+
+def test_asset_library_zones_and_sfx_bind(tmp_path: Path) -> None:
+    import yaml
+
+    repo_root = tmp_path / "repo"
+    pack_dir = repo_root / "packs" / "demo_sample"
+    shutil.copytree(REPO_ROOT / "packs" / "demo_sample", pack_dir)
+    (repo_root / "configs").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(REPO_ROOT / "configs" / "settings.yaml", repo_root / "configs" / "settings.yaml")
+
+    pub = repo_root / "stage-renderer" / "public"
+    zone_samples = {
+        "assets/bg/room.png": TINY_PNG_BYTES,
+        "assets/sample_pack/bg/park.png": TINY_PNG_BYTES,
+        "assets/props/cup.png": TINY_PNG_BYTES,
+        "assets/ganso_chibi/mini.png": TINY_PNG_BYTES,
+        "assets/stickers/st1.png": TINY_PNG_BYTES,
+        "assets/chars/sora_open.png": TINY_PNG_BYTES,
+        "assets/images/gen1.png": TINY_PNG_BYTES,
+        "assets/videos/clip1.mp4": b"\x00\x00\x00\x18ftypmp42",
+        "assets/bgm/loop.wav": b"RIFF0000WAVEfmt bgm",
+        "assets/sfx/pop.wav": b"RIFF0000WAVEfmt sfx",
+        "assets/sfx/boom.wav": b"RIFF0000WAVEfmt boom",
+        "assets/misc/note.png": TINY_PNG_BYTES,
+    }
+    for rel, content in zone_samples.items():
+        p = pub / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(content)
+
+    script_path = pack_dir / "scripts" / "zone_sfx_test.yaml"
+    script_data = {
+        "project_id": "zone_sfx_test",
+        "title": "zone sfx test",
+        "default_bg": "assets/bg/room.png",
+        "shots": [
+            {
+                "shot_id": "S01",
+                "character": "sora",
+                "text": "测试分区与音效绑定",
+                "sfx": [{"name": "pop", "at_sec": 0.1}],
+            }
+        ],
+    }
+    script_path.write_text(yaml.safe_dump(script_data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+    app = create_app(pack_dir=pack_dir, script_path=script_path, base_dir=repo_root)
+    client = TestClient(app)
+
+    lib = client.get("/api/assets/zone_sfx_test/library")
+    assert lib.status_code == 200
+    data = lib.json()
+    by_path = {f["path"]: f for f in data["files"]}
+    assert by_path["assets/bg/room.png"]["zone"] == "bg"
+    assert by_path["assets/sample_pack/bg/park.png"]["zone"] == "bg"
+    assert by_path["assets/props/cup.png"]["zone"] == "props"
+    assert by_path["assets/ganso_chibi/mini.png"]["zone"] == "chibi"
+    assert by_path["assets/stickers/st1.png"]["zone"] == "stickers"
+    assert by_path["assets/stickers/st1.png"]["zone_label"] == "贴纸库"
+    assert by_path["assets/chars/sora_open.png"]["zone"] == "sprites"
+    assert by_path["assets/images/gen1.png"]["zone"] == "images"
+    assert by_path["assets/videos/clip1.mp4"]["zone"] == "videos"
+    assert by_path["assets/bgm/loop.wav"]["zone"] == "audio"
+    assert by_path["assets/sfx/pop.wav"]["zone"] == "audio"
+    assert by_path["assets/misc/note.png"]["zone"] == "other"
+
+    zones_map = {z["zone"]: z["count"] for z in data["zones"]}
+    assert zones_map == {
+        "bg": 2,
+        "props": 1,
+        "chibi": 1,
+        "stickers": 1,
+        "sprites": 1,
+        "images": 1,
+        "videos": 1,
+        "audio": 3,
+        "other": 1,
+    }
+
+    # SFX binding updates shot sfx[].name safely
+    r_bind = client.post(
+        "/api/assets/zone_sfx_test/bind",
+        json={
+            "asset_path": "assets/sfx/boom.wav",
+            "category": "sfx",
+            "shot_id": "S01",
+            "sfx_name": "pop",
+            "script_name": script_path.name,
+        },
+    )
+    assert r_bind.status_code == 200, r_bind.text
+    assert r_bind.json()["script"]["shots"][0]["sfx"][0]["name"] == "boom"
