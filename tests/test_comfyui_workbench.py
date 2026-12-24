@@ -13,13 +13,20 @@ from fastapi.testclient import TestClient
 
 from dubbing_pipeline.parser.models import ComfyUISettings
 from dubbing_pipeline.providers.comfyui_client import (
+    DEFAULT_ANIMA_CLIP,
+    DEFAULT_ANIMA_TURBO_LORA,
+    DEFAULT_ANIMA_UNET,
+    DEFAULT_ANIMA_VAE,
     DEFAULT_ANIME_UPSCALE_MODEL,
     DEFAULT_MINIMAX_H3_LORA_4STEP,
     DEFAULT_MINIMAX_H3_LORA_8STEP,
     ComfyUIError,
     ComfyUIVisualProvider,
     align_minimax_h3_frames,
+    build_anima_i2i_workflow,
+    build_anima_t2i_workflow,
     build_minimax_h3_i2v_workflow,
+    build_minimax_h3_t2v_workflow,
     build_sdxl_i2i_workflow,
     build_sdxl_t2i_workflow,
     encode_ws_client_frame,
@@ -277,7 +284,8 @@ def test_web_comfyui_offline_doctor_and_503_zero_placeholders(tmp_path: Path) ->
     r_st = client.get("/api/comfyui/status")
     assert r_st.status_code == 200
     assert r_st.json()["online"] is False
-    assert r_st.json()["modes"] == ["t2i", "i2i", "i2v"]
+    assert r_st.json()["modes"] == ["t2i", "i2i", "t2v", "i2v"]
+    assert r_st.json()["image_engines"] == ["sdxl", "noobai_vpred", "anima"]
 
     r_gen = client.post(
         "/api/comfyui/generate",
@@ -884,3 +892,175 @@ def test_comfyui_jobs_prunes_oldest_completed_over_100(tmp_path: Path) -> None:
         assert len(app.state.comfyui_jobs) <= 100
         assert "cui_active_keep" in app.state.comfyui_jobs
         assert "cui_old_000" not in app.state.comfyui_jobs
+
+
+def test_new_workflow_builders_vpred_anima_and_h3_t2v() -> None:
+    # 1. NoobAI V-Pred T2I & I2I insert ModelSamplingDiscrete(v_prediction, zsnr=True)
+    vp_t2i = build_sdxl_t2i_workflow(
+        prompt="anime rooftop",
+        checkpoint="NoobAI-XL-Vpred-v1.0.safetensors",
+        sampler_name="euler",
+        scheduler="sgm_uniform",
+        cfg=4.5,
+        v_prediction=True,
+        seed=11,
+    )
+    assert vp_t2i["12"]["class_type"] == "ModelSamplingDiscrete"
+    assert vp_t2i["12"]["inputs"] == {"model": ["1", 0], "sampling": "v_prediction", "zsnr": True}
+    assert vp_t2i["5"]["inputs"]["model"] == ["12", 0]
+    assert vp_t2i["5"]["inputs"]["sampler_name"] == "euler"
+    assert vp_t2i["5"]["inputs"]["scheduler"] == "sgm_uniform"
+
+    vp_i2i = build_sdxl_i2i_workflow(
+        prompt="refine lighting",
+        checkpoint="NoobAI-XL-Vpred-v1.0.safetensors",
+        image_name="ref.png",
+        sampler_name="euler",
+        scheduler="sgm_uniform",
+        cfg=4.5,
+        v_prediction=True,
+        seed=12,
+    )
+    assert vp_i2i["12"]["class_type"] == "ModelSamplingDiscrete"
+    assert vp_i2i["6"]["inputs"]["model"] == ["12", 0]
+
+    # 2. Anima v1.0 T2I (plain vs Turbo + Upscale)
+    anima_plain = build_anima_t2i_workflow(prompt="mono portrait", seed=21, enable_turbo=False, enable_upscale=False)
+    assert anima_plain["1"]["class_type"] == "UNETLoader" and anima_plain["1"]["inputs"]["unet_name"] == DEFAULT_ANIMA_UNET
+    assert anima_plain["3"]["class_type"] == "CLIPLoader" and anima_plain["3"]["inputs"]["clip_name"] == DEFAULT_ANIMA_CLIP
+    assert anima_plain["4"]["class_type"] == "VAELoader" and anima_plain["4"]["inputs"]["vae_name"] == DEFAULT_ANIMA_VAE
+    assert "2" not in anima_plain and "10" not in anima_plain
+    assert anima_plain["8"]["inputs"]["model"] == ["1", 0]
+    assert anima_plain["12"]["inputs"]["images"] == ["9", 0]
+
+    anima_turbo = build_anima_t2i_workflow(prompt="fast sketch", seed=22, steps=8, cfg=1.0, enable_turbo=True, enable_upscale=True)
+    assert anima_turbo["2"]["class_type"] == "LoraLoaderModelOnly"
+    assert anima_turbo["2"]["inputs"]["lora_name"] == DEFAULT_ANIMA_TURBO_LORA
+    assert anima_turbo["8"]["inputs"]["model"] == ["2", 0]
+    assert anima_turbo["10"]["class_type"] == "UpscaleModelLoader"
+    assert anima_turbo["12"]["inputs"]["images"] == ["11", 0]
+
+    # 3. Anima v1.0 I2I (with resize + Turbo)
+    anima_i2i = build_anima_i2i_workflow(
+        prompt="cel shade polish",
+        image_name="src.png",
+        width=830,
+        height=1214,
+        denoise=0.55,
+        enable_turbo=True,
+        seed=23,
+    )
+    assert anima_i2i["2"]["class_type"] == "LoraLoaderModelOnly"
+    assert anima_i2i["13"]["class_type"] == "ImageScale"
+    assert anima_i2i["13"]["inputs"]["width"] == 832 and anima_i2i["13"]["inputs"]["height"] == 1216
+    assert anima_i2i["8"]["inputs"]["pixels"] == ["13", 0]
+    assert anima_i2i["9"]["inputs"]["model"] == ["2", 0]
+    assert anima_i2i["9"]["inputs"]["denoise"] == 0.55
+
+    # 4. MiniMax H3 T2V (no LoadImage nodes)
+    h3_t2v = build_minimax_h3_t2v_workflow(prompt="cinematic pan", width=960, height=544, duration_sec=3.0, turbo_steps=4, seed=31)
+    assert all(n["class_type"] != "LoadImage" for n in h3_t2v.values())
+    assert "first_frame" not in h3_t2v["104"]["inputs"]
+    assert "last_frame" not in h3_t2v["104"]["inputs"]
+    assert h3_t2v["104"]["inputs"]["length"] == 73
+    assert h3_t2v["92"]["inputs"]["filename_prefix"] == "video/KiraStudio_MiniMax_H3_T2V"
+
+
+def test_web_comfyui_new_workflows_and_ui_controls(tmp_path: Path) -> None:
+    repo_root, pack_dir = _prepare_temp_repo(tmp_path)
+    ref_img = repo_root / "stage-renderer" / "public" / "assets" / "bg" / "ref.png"
+    ref_img.parent.mkdir(parents=True, exist_ok=True)
+    ref_img.write_bytes(TINY_PNG_BYTES)
+
+    class _MultiCkptFakeClient(_FakeComfyClient):
+        def list_checkpoints(self, timeout_sec: float = 3.0) -> list[str]:
+            return ["Illustrious-XL-v0.1.safetensors", "NoobAI-XL-Vpred-v1.0.safetensors"]
+
+    fake = _MultiCkptFakeClient(online=True)
+    app = create_app(pack_dir=pack_dir, base_dir=repo_root, comfyui_client_factory=lambda _u: fake)
+    with TestClient(app) as client:
+        # 1. NoobAI V-Pred T2I auto-selects V-Pred checkpoint & inserts ModelSamplingDiscrete
+        r1 = client.post(
+            "/api/comfyui/generate",
+            json={
+                "mode": "t2i",
+                "image_engine": "noobai_vpred",
+                "project_id": "demo_sample",
+                "prompt": "vpred anime night",
+                "cfg": 4.5,
+            },
+        )
+        assert r1.status_code == 200
+        j1 = _wait_job(client, r1.json()["job_id"])
+        assert j1["status"] == "succeeded", j1
+        assert j1["image_engine"] == "noobai_vpred"
+        wf1 = fake.submitted_workflows[0]
+        assert wf1["1"]["inputs"]["ckpt_name"] == "NoobAI-XL-Vpred-v1.0.safetensors"
+        assert wf1["12"]["class_type"] == "ModelSamplingDiscrete"
+        assert wf1["5"]["inputs"]["sampler_name"] == "euler"
+        assert wf1["5"]["inputs"]["scheduler"] == "sgm_uniform"
+
+        # 2. Anima T2I with Turbo LoRA enabled (does not require checkpoint)
+        r2 = client.post(
+            "/api/comfyui/generate",
+            json={
+                "mode": "t2i",
+                "image_engine": "anima",
+                "enable_turbo": True,
+                "project_id": "demo_sample",
+                "prompt": "anima cyberpunk",
+                "steps": 8,
+                "cfg": 1.0,
+            },
+        )
+        assert r2.status_code == 200
+        j2 = _wait_job(client, r2.json()["job_id"])
+        assert j2["status"] == "succeeded", j2
+        assert j2["image_engine"] == "anima"
+        wf2 = fake.submitted_workflows[1]
+        assert wf2["1"]["class_type"] == "UNETLoader"
+        assert wf2["2"]["class_type"] == "LoraLoaderModelOnly"
+
+        # 3. Anima I2I
+        r3 = client.post(
+            "/api/comfyui/generate",
+            json={
+                "mode": "i2i",
+                "image_engine": "anima",
+                "project_id": "demo_sample",
+                "prompt": "anima polish",
+                "first_frame_asset": "assets/bg/ref.png",
+            },
+        )
+        assert r3.status_code == 200
+        j3 = _wait_job(client, r3.json()["job_id"])
+        assert j3["status"] == "succeeded", j3
+        assert fake.submitted_workflows[2]["1"]["class_type"] == "UNETLoader"
+        assert fake.submitted_workflows[2]["7"]["class_type"] == "LoadImage"
+
+        # 4. MiniMax H3 T2V (ignores missing first_frame_asset & produces video)
+        r4 = client.post(
+            "/api/comfyui/generate",
+            json={
+                "mode": "t2v",
+                "project_id": "demo_sample",
+                "prompt": "wide neon stage pan",
+                "width": 960,
+                "height": 544,
+                "duration_sec": 3.0,
+                "turbo_steps": 4,
+            },
+        )
+        assert r4.status_code == 200
+        j4 = _wait_job(client, r4.json()["job_id"])
+        assert j4["status"] == "succeeded", j4
+        assert j4["media_type"] == "video"
+        assert all(n["class_type"] != "LoadImage" for n in fake.submitted_workflows[3].values())
+
+        # 5. HTML controls exist
+        html = client.get("/").text
+        assert 'id="comfyModeT2vBtn"' in html
+        assert 'id="comfyEngineSelect"' in html
+        assert 'id="comfyAnimaTurboCheck"' in html
+        assert 'value="noobai_vpred"' in html
+        assert 'value="anima"' in html

@@ -16,6 +16,10 @@ import httpx
 
 from .base import VisualProvider, VisualRequest, VisualResult
 from .comfyui_workflows import (
+    DEFAULT_ANIMA_CLIP,
+    DEFAULT_ANIMA_TURBO_LORA,
+    DEFAULT_ANIMA_UNET,
+    DEFAULT_ANIMA_VAE,
     DEFAULT_ANIME_UPSCALE_MODEL,
     DEFAULT_MINIMAX_H3_AUDIO_VAE,
     DEFAULT_MINIMAX_H3_CLIP,
@@ -25,7 +29,10 @@ from .comfyui_workflows import (
     DEFAULT_MINIMAX_H3_VIDEO_VAE,
     DEFAULT_SDXL_NEGATIVE,
     align_minimax_h3_frames,
+    build_anima_i2i_workflow,
+    build_anima_t2i_workflow,
     build_minimax_h3_i2v_workflow,
+    build_minimax_h3_t2v_workflow,
     build_sdxl_i2i_workflow,
     build_sdxl_t2i_workflow,
 )
@@ -33,6 +40,10 @@ from .comfyui_workflows import (
 __all__ = [
     "ComfyUIError",
     "ComfyUIVisualProvider",
+    "DEFAULT_ANIMA_CLIP",
+    "DEFAULT_ANIMA_TURBO_LORA",
+    "DEFAULT_ANIMA_UNET",
+    "DEFAULT_ANIMA_VAE",
     "DEFAULT_ANIME_UPSCALE_MODEL",
     "DEFAULT_MINIMAX_H3_AUDIO_VAE",
     "DEFAULT_MINIMAX_H3_CLIP",
@@ -42,8 +53,11 @@ __all__ = [
     "DEFAULT_MINIMAX_H3_VIDEO_VAE",
     "DEFAULT_SDXL_NEGATIVE",
     "align_minimax_h3_frames",
+    "build_anima_i2i_workflow",
+    "build_anima_t2i_workflow",
     "build_i2v_workflow_payload",
     "build_minimax_h3_i2v_workflow",
+    "build_minimax_h3_t2v_workflow",
     "build_sdxl_i2i_workflow",
     "build_sdxl_t2i_workflow",
     "build_visual_cache_key",

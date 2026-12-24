@@ -38,7 +38,10 @@ from dubbing_pipeline.providers import (
 from dubbing_pipeline.providers.comfyui_client import find_output_media, watch_prompt_ws
 from dubbing_pipeline.providers.comfyui_workflows import (
     DEFAULT_SDXL_NEGATIVE,
+    build_anima_i2i_workflow,
+    build_anima_t2i_workflow,
     build_minimax_h3_i2v_workflow,
+    build_minimax_h3_t2v_workflow,
     build_sdxl_i2i_workflow,
     build_sdxl_t2i_workflow,
 )
@@ -192,7 +195,9 @@ class BindAssetRequest(BaseModel):
 
 
 class ComfyUIGenerateRequest(BaseModel):
-    mode: Literal["t2i", "i2i", "i2v"]
+    mode: Literal["t2i", "i2i", "t2v", "i2v"]
+    image_engine: Literal["sdxl", "noobai_vpred", "anima"] = Field(default="sdxl")
+    enable_turbo: bool = Field(default=False)
     project_id: str = Field(default="demo_sample")
     shot_id: str | None = None
     prompt: str = Field(..., min_length=1)
@@ -288,6 +293,8 @@ def _map_comfy_node_stage(node_type: str | None) -> str:
         "UpscaleModelLoader",
     }:
         return "加载模型中"
+    if nt == "ModelSamplingDiscrete":
+        return "配置 V-Pred 采样"
     if nt == "ImageUpscaleWithModel":
         return "2x 动漫超分中"
     if nt in {"VAEDecode", "VAEDecodeAudio"}:
@@ -2289,7 +2296,8 @@ def create_app(
             "base_url": stats.get("base_url"),
             "gpu": stats.get("gpu"),
             "checkpoints": checkpoints,
-            "modes": ["t2i", "i2i", "i2v"],
+            "modes": ["t2i", "i2i", "t2v", "i2v"],
+            "image_engines": ["sdxl", "noobai_vpred", "anima"],
         }
 
     @app.get("/api/comfyui/jobs")
@@ -2329,7 +2337,8 @@ def create_app(
                 },
             )
 
-        if req.mode == "i2v" and req.turbo_steps not in (0, 4, 8):
+        is_video_mode = req.mode in ("t2v", "i2v")
+        if is_video_mode and req.turbo_steps not in (0, 4, 8):
             raise HTTPException(status_code=400, detail="turbo_steps 仅支持 4、8 或 0（关闭 Turbo）")
 
         public_logical = Path(os.path.abspath(str(repo_root / "stage-renderer" / "public")))
@@ -2337,18 +2346,19 @@ def create_app(
         last_frame_local: Path | None = None
         if req.mode == "i2i" and not req.first_frame_asset:
             raise HTTPException(status_code=400, detail="I2I 模式必须选择参考图（first_frame_asset）")
-        if req.first_frame_asset:
-            rel_ff = _safe_asset_rel(req.first_frame_asset)
-            resolved_ff = _resolve_stage_asset_path(public_logical, rel_ff, allow_assets_only=True)
-            if resolved_ff is None or not resolved_ff.is_file():
-                raise HTTPException(status_code=404, detail=f"参考图不存在：{rel_ff}")
-            first_frame_local = resolved_ff
-        if req.last_frame_asset:
-            rel_lf = _safe_asset_rel(req.last_frame_asset)
-            resolved_lf = _resolve_stage_asset_path(public_logical, rel_lf, allow_assets_only=True)
-            if resolved_lf is None or not resolved_lf.is_file():
-                raise HTTPException(status_code=404, detail=f"尾帧图不存在：{rel_lf}")
-            last_frame_local = resolved_lf
+        if not req.mode == "t2v":
+            if req.first_frame_asset:
+                rel_ff = _safe_asset_rel(req.first_frame_asset)
+                resolved_ff = _resolve_stage_asset_path(public_logical, rel_ff, allow_assets_only=True)
+                if resolved_ff is None or not resolved_ff.is_file():
+                    raise HTTPException(status_code=404, detail=f"参考图不存在：{rel_ff}")
+                first_frame_local = resolved_ff
+            if req.last_frame_asset:
+                rel_lf = _safe_asset_rel(req.last_frame_asset)
+                resolved_lf = _resolve_stage_asset_path(public_logical, rel_lf, allow_assets_only=True)
+                if resolved_lf is None or not resolved_lf.is_file():
+                    raise HTTPException(status_code=404, detail=f"尾帧图不存在：{rel_lf}")
+                last_frame_local = resolved_lf
 
         client = _get_comfyui_client()
         stats = await asyncio.to_thread(client.get_system_stats, 2.0)
@@ -2367,21 +2377,31 @@ def create_app(
 
         selected_ckpt = (req.checkpoint or "").strip() or None
         if req.mode in ("t2i", "i2i"):
-            ckpts = await asyncio.to_thread(client.list_checkpoints, 3.0)
-            if not selected_ckpt:
-                if not ckpts:
-                    reason = "ComfyUI 中未检测到可用 SDXL 底模（checkpoints/ 为空）。"
-                    hint = "请将 SDXL 单文件底模（如 Illustrious-XL-v2.0.safetensors）放入 ComfyUI models/checkpoints/ 后刷新。"
-                    return JSONResponse(
-                        status_code=400,
-                        content={
-                            "detail": f"{reason}\n建议：{hint}",
-                            "reason": reason,
-                            "hint": hint,
-                            "code": "checkpoint_missing",
-                        },
-                    )
-                selected_ckpt = ckpts[0]
+            if req.image_engine == "anima":
+                selected_ckpt = None
+            else:
+                ckpts = await asyncio.to_thread(client.list_checkpoints, 3.0)
+                if not selected_ckpt:
+                    if not ckpts:
+                        reason = "ComfyUI 中未检测到可用 SDXL 底模（checkpoints/ 为空）。"
+                        hint = "请将 SDXL 单文件底模（如 Illustrious-XL-v0.1.safetensors 或 NoobAI-XL-Vpred-v1.0.safetensors）放入 ComfyUI models/checkpoints/ 后刷新。"
+                        return JSONResponse(
+                            status_code=400,
+                            content={
+                                "detail": f"{reason}\n建议：{hint}",
+                                "reason": reason,
+                                "hint": hint,
+                                "code": "checkpoint_missing",
+                            },
+                        )
+                    if req.image_engine == "noobai_vpred":
+                        vpred_match = next(
+                            (c for c in ckpts if "vpred" in c.lower() or "noob" in c.lower()),
+                            None,
+                        )
+                        selected_ckpt = vpred_match or ckpts[0]
+                    else:
+                        selected_ckpt = ckpts[0]
 
         import uuid as _uuid
 
@@ -2408,7 +2428,8 @@ def create_app(
             "prompt_id": None,
             "result_asset_path": None,
             "result_url": None,
-            "media_type": "video" if req.mode == "i2v" else "image",
+            "media_type": "video" if is_video_mode else "image",
+            "image_engine": req.image_engine if not is_video_mode else None,
             "error": None,
             "reason": None,
             "hint": None,
@@ -2457,30 +2478,101 @@ def create_app(
                 rec["stage_label"] = "构建工作流"
                 rec["progress"] = 20
                 if req.mode == "t2i":
-                    wf = build_sdxl_t2i_workflow(
-                        prompt=prompt_text,
-                        checkpoint=str(selected_ckpt),
-                        negative_prompt=req.negative_prompt,
-                        width=req.width,
-                        height=req.height,
-                        steps=req.steps,
-                        cfg=req.cfg,
-                        seed=req.seed,
-                        enable_upscale=req.enable_upscale,
-                    )
+                    if req.image_engine == "anima":
+                        wf = build_anima_t2i_workflow(
+                            prompt=prompt_text,
+                            negative_prompt=req.negative_prompt,
+                            width=req.width,
+                            height=req.height,
+                            steps=req.steps,
+                            cfg=req.cfg,
+                            seed=req.seed,
+                            enable_turbo=req.enable_turbo,
+                            enable_upscale=req.enable_upscale,
+                        )
+                    elif req.image_engine == "noobai_vpred":
+                        wf = build_sdxl_t2i_workflow(
+                            prompt=prompt_text,
+                            checkpoint=str(selected_ckpt),
+                            negative_prompt=req.negative_prompt,
+                            width=req.width,
+                            height=req.height,
+                            steps=req.steps,
+                            cfg=req.cfg,
+                            sampler_name="euler",
+                            scheduler="sgm_uniform",
+                            seed=req.seed,
+                            v_prediction=True,
+                            enable_upscale=req.enable_upscale,
+                        )
+                    else:
+                        wf = build_sdxl_t2i_workflow(
+                            prompt=prompt_text,
+                            checkpoint=str(selected_ckpt),
+                            negative_prompt=req.negative_prompt,
+                            width=req.width,
+                            height=req.height,
+                            steps=req.steps,
+                            cfg=req.cfg,
+                            seed=req.seed,
+                            enable_upscale=req.enable_upscale,
+                        )
                 elif req.mode == "i2i":
-                    wf = build_sdxl_i2i_workflow(
+                    if req.image_engine == "anima":
+                        wf = build_anima_i2i_workflow(
+                            prompt=prompt_text,
+                            image_name=str(uploaded_first),
+                            negative_prompt=req.negative_prompt,
+                            width=req.width,
+                            height=req.height,
+                            steps=req.steps,
+                            cfg=req.cfg,
+                            denoise=req.denoise,
+                            seed=req.seed,
+                            enable_turbo=req.enable_turbo,
+                            enable_upscale=req.enable_upscale,
+                        )
+                    elif req.image_engine == "noobai_vpred":
+                        wf = build_sdxl_i2i_workflow(
+                            prompt=prompt_text,
+                            checkpoint=str(selected_ckpt),
+                            image_name=str(uploaded_first),
+                            negative_prompt=req.negative_prompt,
+                            width=req.width,
+                            height=req.height,
+                            steps=req.steps,
+                            cfg=req.cfg,
+                            denoise=req.denoise,
+                            sampler_name="euler",
+                            scheduler="sgm_uniform",
+                            seed=req.seed,
+                            v_prediction=True,
+                            enable_upscale=req.enable_upscale,
+                        )
+                    else:
+                        wf = build_sdxl_i2i_workflow(
+                            prompt=prompt_text,
+                            checkpoint=str(selected_ckpt),
+                            image_name=str(uploaded_first),
+                            negative_prompt=req.negative_prompt,
+                            width=req.width,
+                            height=req.height,
+                            steps=req.steps,
+                            cfg=req.cfg,
+                            denoise=req.denoise,
+                            seed=req.seed,
+                            enable_upscale=req.enable_upscale,
+                        )
+                elif req.mode == "t2v":
+                    wf = build_minimax_h3_t2v_workflow(
                         prompt=prompt_text,
-                        checkpoint=str(selected_ckpt),
-                        image_name=str(uploaded_first),
-                        negative_prompt=req.negative_prompt,
                         width=req.width,
                         height=req.height,
-                        steps=req.steps,
-                        cfg=req.cfg,
-                        denoise=req.denoise,
-                        seed=req.seed,
+                        duration_sec=req.duration_sec,
+                        turbo_mode=(req.turbo_steps in (4, 8)),
+                        turbo_steps=req.turbo_steps,
                         enable_upscale=req.enable_upscale,
+                        seed=req.seed,
                     )
                 else:
                     wf = build_minimax_h3_i2v_workflow(
@@ -2569,8 +2661,8 @@ def create_app(
                 prompt_id_ref.append(str(prompt_id))
                 rec["prompt_id"] = prompt_id
 
-                max_wait = 900.0 if req.mode == "i2v" else 180.0
-                poll_interval = 1.5 if req.mode == "i2v" else 0.6
+                max_wait = 900.0 if is_video_mode else 180.0
+                poll_interval = 1.5 if is_video_mode else 0.6
                 deadline = time.monotonic() + max_wait
                 history_entry: dict[str, Any] | None = None
                 step_i = 0
@@ -2631,7 +2723,7 @@ def create_app(
                     )
 
                 media_list = find_output_media(history_entry or {})
-                if req.mode == "i2v":
+                if is_video_mode:
                     picked = next((m for m in media_list if m["media_key"] in ("videos", "gifs")), media_list[0])
                 else:
                     picked = next((m for m in media_list if m["media_key"] == "images"), media_list[0])
@@ -2639,7 +2731,7 @@ def create_app(
                 raw_ext = Path(picked["filename"]).suffix.lower()
                 allowed_img = {".png", ".jpg", ".jpeg", ".webp"}
                 allowed_vid = {".mp4", ".webm"}
-                if req.mode == "i2v":
+                if is_video_mode:
                     ext = raw_ext if raw_ext in allowed_vid else ".mp4"
                     subdir = "assets/videos"
                 else:

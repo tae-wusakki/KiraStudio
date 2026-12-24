@@ -1175,10 +1175,10 @@
     .comfy-banner.danger { border-color: rgba(239, 68, 68, 0.5); background: rgba(239, 68, 68, 0.12); color: var(--danger); }
     .comfy-banner.ok { border-color: rgba(34, 197, 94, 0.45); background: rgba(34, 197, 94, 0.1); }
     .comfy-form { display: flex; flex-direction: column; gap: 11px; }
-    .comfy-mode-tabs { display: inline-flex; gap: 4px; background: var(--bg-subtle); padding: 3px; border-radius: 9px; border: 1px solid var(--border); }
+    .comfy-mode-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; background: var(--bg-subtle); padding: 4px; border-radius: 9px; border: 1px solid var(--border); width: 100%; box-sizing: border-box; }
     .comfy-mode-btn {
       border: none; background: transparent; color: var(--muted); font-size: 12px; font-weight: 650;
-      padding: 5.5px 11px; border-radius: 7px; cursor: pointer;
+      padding: 6px 10px; border-radius: 7px; cursor: pointer; white-space: nowrap; text-align: center;
       transition: background-color 0.14s ease, color 0.14s ease;
     }
     .comfy-mode-btn:hover { color: var(--text); }
@@ -2189,16 +2189,26 @@
 
       <div class="comfy-grid">
         <section class="card">
-          <div class="card-head" style="margin-bottom:10px;">
+          <div class="card-head" style="margin-bottom:12px; flex-direction:column; align-items:flex-start; gap:8px;">
             <h2>生成参数</h2>
             <div class="comfy-mode-tabs" role="tablist" aria-label="生成模式">
               <button type="button" class="comfy-mode-btn active" data-comfy-mode="t2i" id="comfyModeT2iBtn">文生图 (T2I)</button>
               <button type="button" class="comfy-mode-btn" data-comfy-mode="i2i" id="comfyModeI2iBtn">图生图 (I2I)</button>
+              <button type="button" class="comfy-mode-btn" data-comfy-mode="t2v" id="comfyModeT2vBtn">文生视频 (H3 T2V)</button>
               <button type="button" class="comfy-mode-btn" data-comfy-mode="i2v" id="comfyModeI2vBtn">图生视频 (H3 I2V)</button>
             </div>
           </div>
 
           <div class="comfy-form">
+            <label class="comfy-field" id="comfyEngineWrap">
+              <span>生图引擎 / 工作流</span>
+              <select id="comfyEngineSelect">
+                <option value="sdxl" selected>Illustrious / SDXL 标准</option>
+                <option value="noobai_vpred">NoobAI V-Pred（v_prediction + ZSNR）</option>
+                <option value="anima">Anima v1.0（UNET + Qwen3 CLIP）</option>
+              </select>
+            </label>
+
             <label class="comfy-field" id="comfyCkptWrap">
               <span>底模（Checkpoint）</span>
               <select id="comfyCkptSelect"><option value="">未检测到在线底模</option></select>
@@ -2254,6 +2264,11 @@
               <label class="comfy-field"><span>步数（Steps）</span><input id="comfyStepsInput" type="number" min="1" max="100" value="28" /></label>
               <label class="comfy-field"><span>CFG 引导强度</span><input id="comfyCfgInput" type="number" step="0.5" min="1" max="20" value="5.5" /></label>
             </div>
+
+            <label class="inline-check" id="comfyAnimaTurboWrap" style="display:none; font-size:12.5px;">
+              <input type="checkbox" id="comfyAnimaTurboCheck" />
+              <span>启用 Anima Turbo LoRA（8 步快速，CFG 1.0）</span>
+            </label>
 
             <label class="comfy-field" id="comfyDenoiseWrap" style="display:none;">
               <span>重绘幅度（Denoise · 0.1 - 1.0）</span>
@@ -2486,6 +2501,7 @@
       shotCharFilter: "",
       pollTimer: null,
       comfyMode: "t2i",
+      comfyEngine: "sdxl",
       comfyOnline: false,
       comfyJobs: [],
       comfyActiveJobId: null,
@@ -4547,8 +4563,8 @@
     }
 
     function applyComfyRatioPreset(ratio) {
-      const isI2v = state.comfyMode === "i2v";
-      const presets = isI2v
+      const isVideoMode = state.comfyMode === "t2v" || state.comfyMode === "i2v";
+      const presets = isVideoMode
         ? { "9:16": [544, 960], "16:9": [960, 544], "1:1": [768, 768] }
         : { "9:16": [832, 1216], "16:9": [1216, 832], "1:1": [1024, 1024] };
       const pair = presets[ratio] || presets["9:16"];
@@ -4559,25 +4575,56 @@
       });
     }
 
+    function applyComfyEngineDefaults({ autoSelectCkpt = false } = {}) {
+      const engine = state.comfyEngine || "sdxl";
+      if ($("comfyEngineSelect")) $("comfyEngineSelect").value = engine;
+      const ckptSel = $("comfyCkptSelect");
+      if (autoSelectCkpt && ckptSel && ckptSel.options.length > 0) {
+        const opts = Array.from(ckptSel.options).map((o) => o.value).filter(Boolean);
+        if (engine === "noobai_vpred") {
+          const hit = opts.find((v) => /vpred|noob/i.test(v));
+          if (hit) ckptSel.value = hit;
+        } else if (engine === "sdxl") {
+          const hit = opts.find((v) => /illustrious/i.test(v)) || opts.find((v) => !/vpred/i.test(v));
+          if (hit) ckptSel.value = hit;
+        }
+      }
+      if (engine === "sdxl") {
+        if ($("comfyStepsInput")) $("comfyStepsInput").value = 28;
+        if ($("comfyCfgInput")) $("comfyCfgInput").value = 5.5;
+      } else if (engine === "noobai_vpred") {
+        if ($("comfyStepsInput")) $("comfyStepsInput").value = 28;
+        if ($("comfyCfgInput")) $("comfyCfgInput").value = 4.5;
+      } else if (engine === "anima") {
+        const turbo = Boolean($("comfyAnimaTurboCheck")?.checked);
+        if ($("comfyStepsInput")) $("comfyStepsInput").value = turbo ? 8 : 30;
+        if ($("comfyCfgInput")) $("comfyCfgInput").value = turbo ? 1.0 : 4.0;
+      }
+    }
+
     function syncComfyModeUi() {
       const mode = state.comfyMode;
+      const engine = state.comfyEngine || "sdxl";
+      const isVideoMode = mode === "t2v" || mode === "i2v";
       document.querySelectorAll(".comfy-mode-btn").forEach((btn) => {
         btn.classList.toggle("active", btn.dataset.comfyMode === mode);
       });
-      if ($("comfyCkptWrap")) $("comfyCkptWrap").style.display = mode === "i2v" ? "none" : "";
-      if ($("comfyFirstFrameWrap")) $("comfyFirstFrameWrap").style.display = mode === "t2i" ? "none" : "";
+      if ($("comfyEngineWrap")) $("comfyEngineWrap").style.display = isVideoMode ? "none" : "";
+      if ($("comfyCkptWrap")) $("comfyCkptWrap").style.display = (isVideoMode || engine === "anima") ? "none" : "";
+      if ($("comfyAnimaTurboWrap")) $("comfyAnimaTurboWrap").style.display = (!isVideoMode && engine === "anima") ? "" : "none";
+      if ($("comfyFirstFrameWrap")) $("comfyFirstFrameWrap").style.display = (mode === "t2i" || mode === "t2v") ? "none" : "";
       if ($("comfyFirstFrameLabel")) {
         $("comfyFirstFrameLabel").textContent = mode === "i2i" ? "参考图（必选 · 来自素材库）" : "首帧图片（可选 · 来自素材库）";
       }
       if ($("comfyLastFrameWrap")) $("comfyLastFrameWrap").style.display = mode === "i2v" ? "" : "none";
-      if ($("comfyNegWrap")) $("comfyNegWrap").style.display = mode === "i2v" ? "none" : "";
+      if ($("comfyNegWrap")) $("comfyNegWrap").style.display = isVideoMode ? "none" : "";
       if ($("comfyRatioWrap")) $("comfyRatioWrap").style.display = mode === "i2i" ? "none" : "";
       if ($("comfySizeRow")) $("comfySizeRow").style.display = mode === "i2i" ? "none" : "";
-      if ($("comfySdxlParamsRow")) $("comfySdxlParamsRow").style.display = mode === "i2v" ? "none" : "";
+      if ($("comfySdxlParamsRow")) $("comfySdxlParamsRow").style.display = isVideoMode ? "none" : "";
       if ($("comfyDenoiseWrap")) $("comfyDenoiseWrap").style.display = mode === "i2i" ? "" : "none";
-      if ($("comfyI2vParamsRow")) $("comfyI2vParamsRow").style.display = mode === "i2v" ? "" : "none";
+      if ($("comfyI2vParamsRow")) $("comfyI2vParamsRow").style.display = isVideoMode ? "" : "none";
       if ($("comfyBindCatSelect")) {
-        $("comfyBindCatSelect").value = mode === "i2v" ? "video" : "image";
+        $("comfyBindCatSelect").value = isVideoMode ? "video" : "image";
         syncComfyBindPropUi();
       }
       const activeRatioBtn = document.querySelector(".comfy-preset-btn.active");
@@ -4972,7 +5019,7 @@
           }
           if (st.online) {
             const gpuTxt = st.gpu ? `${st.gpu.name}（可用 ${st.gpu.vram_free_mb}/${st.gpu.vram_total_mb} MB）` : "已连接";
-            setComfyBanner(`ComfyUI 已在线：${gpuTxt}。可用模式：T2I / I2I / MiniMax H3 I2V。`, "ok");
+            setComfyBanner(`ComfyUI 已在线：${gpuTxt}。可用工作流：SDXL / NoobAI V-Pred / Anima / MiniMax H3 T2V & I2V。`, "ok");
           } else {
             setComfyBanner("未启动本地 ComfyUI（默认端口 8188），不影响 2D 舞台与配音。如需生图/视频请先启动 ComfyUI 再点「刷新状态与素材」。", "warn");
           }
@@ -5047,6 +5094,34 @@
         syncComfyModeUi();
       });
     });
+    if ($("comfyEngineSelect")) {
+      $("comfyEngineSelect").addEventListener("change", (ev) => {
+        state.comfyEngine = ev.target.value || "sdxl";
+        applyComfyEngineDefaults({ autoSelectCkpt: true });
+        syncComfyModeUi();
+      });
+    }
+    if ($("comfyAnimaTurboCheck")) {
+      $("comfyAnimaTurboCheck").addEventListener("change", () => {
+        if (state.comfyEngine === "anima") applyComfyEngineDefaults();
+      });
+    }
+    if ($("comfyCkptSelect")) {
+      $("comfyCkptSelect").addEventListener("change", (ev) => {
+        const val = String(ev.target.value || "");
+        if (/vpred/i.test(val) && state.comfyEngine === "sdxl") {
+          state.comfyEngine = "noobai_vpred";
+          applyComfyEngineDefaults();
+          syncComfyModeUi();
+          showToast("已自动切换为 NoobAI V-Pred 采样模式（CFG 4.5）", "info", 2800);
+        } else if (val && !/vpred/i.test(val) && state.comfyEngine === "noobai_vpred") {
+          state.comfyEngine = "sdxl";
+          applyComfyEngineDefaults();
+          syncComfyModeUi();
+          showToast("已自动切换回 Illustrious / SDXL 标准模式（CFG 5.5）", "info", 2800);
+        }
+      });
+    }
     document.querySelectorAll(".comfy-preset-btn").forEach((btn) => {
       btn.addEventListener("click", () => applyComfyRatioPreset(btn.dataset.comfyRatio || "9:16"));
     });
@@ -5081,12 +5156,14 @@
         const seedRaw = ($("comfySeedInput")?.value || "").trim();
         const body = {
           mode: state.comfyMode,
+          image_engine: state.comfyEngine || "sdxl",
+          enable_turbo: Boolean($("comfyAnimaTurboCheck")?.checked),
           project_id: state.script?.project_id || "demo_sample",
           shot_id: $("comfyShotSelect")?.value || null,
           prompt,
           negative_prompt: $("comfyNegInput")?.value || "",
-          checkpoint: $("comfyCkptSelect")?.value || null,
-          first_frame_asset: state.comfyMode === "t2i" ? null : ($("comfyFirstFrameInput")?.value || null),
+          checkpoint: state.comfyEngine === "anima" ? null : ($("comfyCkptSelect")?.value || null),
+          first_frame_asset: (state.comfyMode === "t2i" || state.comfyMode === "t2v") ? null : ($("comfyFirstFrameInput")?.value || null),
           last_frame_asset: state.comfyMode === "i2v" ? ($("comfyLastFrameInput")?.value || null) : null,
           width: Number($("comfyWidthInput")?.value || 832),
           height: Number($("comfyHeightInput")?.value || 1216),
