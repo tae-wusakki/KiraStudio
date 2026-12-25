@@ -288,3 +288,160 @@ def test_audio_manager_list_delete_clear(tmp_path: Path) -> None:
     final_list = client.get(f"/api/audio/{project_id}").json()
     assert final_list["total_files"] == 0
     assert final_list["total_takes_count"] == 0
+
+
+def test_gpt_sovits_lang_profiles_switching_and_precedence(tmp_path: Path) -> None:
+    ref_wav = tmp_path / "ref.wav"
+    ja_ref_wav = tmp_path / "ja_ref.wav"
+    ref_wav.write_bytes(_make_wav_bytes())
+    ja_ref_wav.write_bytes(_make_wav_bytes())
+
+    refs_json = tmp_path / "voice_refs.json"
+    refs_json.write_text(
+        json.dumps(
+            {
+                "default_api_url": "http://127.0.0.1:9880",
+                "default_text_lang": "zh",
+                "model_profiles": {
+                    "v2": {
+                        "gpt_weights_path": "w/v2.ckpt",
+                        "sovits_weights_path": "w/v2.pth",
+                    },
+                    "v2Pro": {
+                        "gpt_weights_path": "w/v2pro.ckpt",
+                        "sovits_weights_path": "w/v2pro.pth",
+                    },
+                    "hero_zh_s1": {
+                        "gpt_weights_path": "w/hero_gpt.ckpt",
+                        "sovits_weights_path": "w/base_s2.pth",
+                    },
+                    "hero_ja_full": {
+                        "gpt_weights_path": "w/hero_gpt.ckpt",
+                        "sovits_weights_path": "w/hero_s2.pth",
+                    },
+                },
+                "characters": {
+                    "hero": {
+                        "ref_audio_path": str(ref_wav),
+                        "prompt_text": "こんにちは",
+                        "prompt_lang": "ja",
+                        "text_lang": "zh",
+                        "model_profile": "v2Pro",
+                        "lang_profiles": {
+                            "zh": "hero_zh_s1",
+                            "ja": "hero_ja_full",
+                        },
+                    },
+                    "hero_dict": {
+                        "ref_audio_path": str(ref_wav),
+                        "prompt_text": "テストです",
+                        "prompt_lang": "ja",
+                        "text_lang": "zh",
+                        "model_profile": "v2",
+                        "lang_profiles": {
+                            "ja": {
+                                "model_profile": "hero_ja_full",
+                                "ref_audio_path": str(ja_ref_wav),
+                                "prompt_text": "日本語リファレンス",
+                            }
+                        },
+                    },
+                },
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    events: list[tuple[str, dict[str, Any]]] = []
+    wav_bytes = _make_wav_bytes()
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path in ("/set_gpt_weights", "/set_sovits_weights"):
+            events.append((request.url.path, dict(request.url.params)))
+            return httpx.Response(200, json={"message": "ok"})
+        if request.url.path == "/tts":
+            events.append((request.url.path, json.loads(request.content.decode("utf-8"))))
+            return httpx.Response(200, content=wav_bytes)
+        return httpx.Response(404)
+
+    provider = GPTSoVITSProvider(voice_refs_path=refs_json, transport=httpx.MockTransport(handler))
+
+    # 1. Chinese auto-detect -> hero_zh_s1
+    events.clear()
+    asyncio.run(provider.synthesize(TTSRequest(shot_id="S1", character="hero", voice_id="hero", text="你好世界", lang="auto")))
+    assert [e for e in events if e[0] == "/set_gpt_weights"][0][1]["weights_path"] == "w/hero_gpt.ckpt"
+    assert [e for e in events if e[0] == "/set_sovits_weights"][0][1]["weights_path"] == "w/base_s2.pth"
+
+    # 2. Japanese auto-detect -> switches SoVITS to hero_ja_full
+    events.clear()
+    asyncio.run(provider.synthesize(TTSRequest(shot_id="S2", character="hero", voice_id="hero", text="みんなこんにちは！", lang=None)))
+    assert not [e for e in events if e[0] == "/set_gpt_weights"]
+    assert [e for e in events if e[0] == "/set_sovits_weights"][0][1]["weights_path"] == "w/hero_s2.pth"
+
+    # 3. all_ja normalizes to ja -> stays on hero_ja_full
+    events.clear()
+    asyncio.run(provider.synthesize(TTSRequest(shot_id="S3", character="hero", voice_id="hero", text="おはよう", lang="all_ja")))
+    assert not [e for e in events if e[0] == "/set_sovits_weights"]
+    assert [e for e in events if e[0] == "/tts"][0][1]["text_lang"] == "all_ja"
+
+    # 4. passthrough_auto keeps payload text_lang="auto" while resolving zh weights via kana fallback
+    events.clear()
+    asyncio.run(
+        provider.synthesize(
+            TTSRequest(
+                shot_id="S4",
+                character="hero",
+                voice_id="hero",
+                text="你好 Studio",
+                lang="auto",
+                extra_params={"passthrough_auto": True},
+            )
+        )
+    )
+    assert [e for e in events if e[0] == "/set_sovits_weights"][0][1]["weights_path"] == "w/base_s2.pth"
+    assert [e for e in events if e[0] == "/tts"][0][1]["text_lang"] == "auto"
+
+    # 5. explicit extra_params.model_profile wins over lang_profiles["ja"]
+    events.clear()
+    asyncio.run(
+        provider.synthesize(
+            TTSRequest(
+                shot_id="S5",
+                character="hero",
+                voice_id="hero",
+                text="みんなこんにちは！",
+                lang="ja",
+                extra_params={"model_profile": "v2"},
+            )
+        )
+    )
+    assert [e for e in events if e[0] == "/set_gpt_weights"][0][1]["weights_path"] == "w/v2.ckpt"
+    assert [e for e in events if e[0] == "/set_sovits_weights"][0][1]["weights_path"] == "w/v2.pth"
+
+    # 6. dict entry in lang_profiles overrides ref_audio_path + prompt_text
+    events.clear()
+    asyncio.run(provider.synthesize(TTSRequest(shot_id="S6", character="hero_dict", voice_id="hero_dict", text="よろしくね", lang="ja")))
+    tts_body = [e for e in events if e[0] == "/tts"][0][1]
+    assert tts_body["ref_audio_path"] == str(ja_ref_wav)
+    assert tts_body["prompt_text"] == "日本語リファレンス"
+    assert [e for e in events if e[0] == "/set_sovits_weights"][0][1]["weights_path"] == "w/hero_s2.pth"
+
+    # 7. AudioCacheManager.compute_key unchanged
+    req = TTSRequest(shot_id="S1", character="hero", voice_id="hero", text="你好", emotion="neutral", speed=1.0, audio_format="wav")
+    expected_key = AudioCacheManager.compute_key("gpt_sovits", req)
+    import hashlib
+    canonical = json.dumps(
+        {
+            "audio_format": "wav",
+            "emotion": "neutral",
+            "extra_params": {},
+            "provider": "gpt_sovits",
+            "speed": 1.0,
+            "text": "你好",
+            "voice_id": "hero",
+        },
+        sort_keys=True,
+        ensure_ascii=False,
+    ).encode("utf-8")
+    assert expected_key == hashlib.sha256(canonical).hexdigest()[:24]

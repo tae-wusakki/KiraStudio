@@ -61,6 +61,56 @@ def detect_text_lang(
     return default_lang
 
 
+def _resolve_lang_profile_override(
+    ref: dict[str, Any],
+    resolved_lang: str,
+    fallback_lang: str,
+) -> dict[str, Any]:
+    """按语种从 lang_profiles 解析模型档位或参考音覆盖；无匹配时原样返回。"""
+    lang_map = ref.get("lang_profiles")
+    if not isinstance(lang_map, dict) or not lang_map:
+        return ref
+
+    norm = resolved_lang.strip().lower()
+    candidates = [norm]
+    if norm.startswith("all_") and len(norm) > 4:
+        candidates.append(norm[4:])
+    if norm == "auto":
+        fb = fallback_lang.strip().lower()
+        if fb and fb not in candidates:
+            candidates.append(fb)
+
+    lower_map = {str(k).strip().lower(): v for k, v in lang_map.items()}
+    matched: Any = None
+    for cand in candidates:
+        if cand in lower_map:
+            matched = lower_map[cand]
+            break
+
+    if isinstance(matched, str) and matched.strip():
+        updated = dict(ref)
+        updated["model_profile"] = matched.strip()
+        updated.pop("gpt_weights_path", None)
+        updated.pop("sovits_weights_path", None)
+        return updated
+
+    if isinstance(matched, dict):
+        updated = {**ref, **matched}
+        if "model_profile" in matched and not matched.get("gpt_weights_path"):
+            updated.pop("gpt_weights_path", None)
+        if "model_profile" in matched and not matched.get("sovits_weights_path"):
+            updated.pop("sovits_weights_path", None)
+        if "ref_audio_path" in matched:
+            override_audio = Path(str(updated.get("ref_audio_path") or ""))
+            if not override_audio.is_file():
+                raise GPTSoVITSError(
+                    f"lang_profiles[{norm}] 指定的参考干声文件不存在: {override_audio}"
+                )
+        return updated
+
+    return ref
+
+
 def _probe_wav_duration(audio_bytes: bytes) -> tuple[float, int]:
     try:
         with wave.open(io.BytesIO(audio_bytes), "rb") as wf:
@@ -201,11 +251,6 @@ class GPTSoVITSProvider(TTSProvider):
         extra = dict(req.extra_params) if req.extra_params else {}
         override_profile = extra.pop("model_profile", None)
         passthrough_auto = bool(extra.pop("passthrough_auto", False))
-        effective_ref = dict(ref)
-        if override_profile:
-            effective_ref["model_profile"] = str(override_profile).strip()
-            effective_ref.pop("gpt_weights_path", None)
-            effective_ref.pop("sovits_weights_path", None)
         default_char_lang = str(ref.get("text_lang") or self.default_text_lang)
         resolved_lang = detect_text_lang(
             req.text,
@@ -213,12 +258,28 @@ class GPTSoVITSProvider(TTSProvider):
             default_lang=default_char_lang,
             passthrough_auto=passthrough_auto,
         )
+        effective_ref = dict(ref)
+        if override_profile:
+            effective_ref["model_profile"] = str(override_profile).strip()
+            effective_ref.pop("gpt_weights_path", None)
+            effective_ref.pop("sovits_weights_path", None)
+        else:
+            fallback_lang = (
+                detect_text_lang(req.text, explicit_lang=None, default_lang=default_char_lang)
+                if resolved_lang.strip().lower() == "auto"
+                else resolved_lang
+            )
+            effective_ref = _resolve_lang_profile_override(
+                effective_ref,
+                resolved_lang,
+                fallback_lang,
+            )
         payload: dict[str, Any] = {
             "text": req.text,
             "text_lang": resolved_lang,
-            "ref_audio_path": str(ref["ref_audio_path"]),
-            "prompt_text": str(ref.get("prompt_text") or ""),
-            "prompt_lang": str(ref.get("prompt_lang") or "ja"),
+            "ref_audio_path": str(effective_ref["ref_audio_path"]),
+            "prompt_text": str(effective_ref.get("prompt_text") or ""),
+            "prompt_lang": str(effective_ref.get("prompt_lang") or "ja"),
             "media_type": req.audio_format,
             "speed_factor": float(req.speed),
             "streaming_mode": False,
